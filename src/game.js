@@ -1,0 +1,1249 @@
+import { InputManager } from './input.js';
+import { sfx } from './audio.js';
+import { createFeltPattern, createKnitPattern, drawStitchedStroke } from './textures.js';
+import { getBiomeState } from './biomes.js';
+import {
+  UPGRADE_DEFS,
+  loadSave,
+  persistSave,
+  getUpgradeCost,
+  computeStats,
+  getCurrentMission,
+} from './upgrades.js';
+import {
+  Balloon,
+  BirdHazard,
+  WeatherZone,
+  FuelPickup,
+  CoinPickup,
+  ThistleHazard,
+  LightningCloud,
+  WindGust,
+  FloatingText,
+  HawkHazard,
+  EmberHazard,
+  IcicleDrop,
+  WebTrap,
+} from './entities.js';
+import { createBossForCount } from './bosses.js';
+import {
+  getAuthSession,
+  setAuthSession,
+  fetchLeaderboard,
+  registerAccount,
+  loginAccount,
+  syncProgress,
+} from './api.js';
+
+const PIXELS_PER_METER = 18;
+
+class Game {
+  constructor() {
+    this.canvas = document.getElementById('game-canvas');
+    this.ctx = this.canvas.getContext('2d');
+    this.input = new InputManager();
+
+    this.save = loadSave();
+    this.state = 'start'; // 'start' | 'playing' | 'gameover' | 'shop'
+    this.shopReturnState = 'start';
+
+    this.feltPattern = createFeltPattern(this.ctx);
+    this.knitPattern = createKnitPattern(this.ctx);
+
+    this.width = window.innerWidth;
+    this.height = window.innerHeight;
+    this._resize();
+    window.addEventListener('resize', () => this._resize());
+
+    // World objects
+    this.balloon = null;
+    this.birds = [];
+    this.hawks = [];
+    this.embers = [];
+    this.icicles = [];
+    this.webs = [];
+    this.weatherZones = [];
+    this.thistles = [];
+    this.lightnings = [];
+    this.windGusts = [];
+    this.fuels = [];
+    this.coins = [];
+    this.particles = [];
+    this.floatingTexts = [];
+    this.bgClouds = [];
+
+    this.cameraX = 0;
+    this.distanceMeters = 0;
+    this.runCoins = 0;
+    this.runFuels = 0;
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    this.maxCombo = 1;
+    this.nextMilestone = 250;
+    this.slowTimer = 0;
+    this.activeBoss = null;
+    this.bossCount = 0;
+    this.nextBossMeter = 500;
+    this.bossFuelTimer = 0;
+    this.time = 0;
+    this.lastFrame = performance.now();
+
+    // Spawners
+    this.nextHazardX = 650;
+    this.nextFuelMeter = 160;
+    this.nextCoinX = 420;
+    this.statusMessage = '';
+    this.statusTimer = 0;
+
+    this._bindUI();
+    this._refreshStartUI();
+    this._seedBgClouds();
+
+    requestAnimationFrame((ts) => this._loop(ts));
+  }
+
+  _resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.width = window.innerWidth;
+    this.height = window.innerHeight;
+    this.canvas.width = Math.floor(this.width * dpr);
+    this.canvas.height = Math.floor(this.height * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  _bindUI() {
+    document.getElementById('start-btn').addEventListener('click', () => this.startRun());
+    document.getElementById('retry-btn').addEventListener('click', () => this.startRun());
+
+    document.getElementById('open-shop-start-btn').addEventListener('click', () => {
+      this.shopReturnState = 'start';
+      this.openShop();
+    });
+    document.getElementById('open-shop-over-btn').addEventListener('click', () => {
+      this.shopReturnState = 'gameover';
+      this.openShop();
+    });
+
+    document.getElementById('shop-fly-btn').addEventListener('click', () => this.startRun());
+    document.getElementById('shop-back-btn').addEventListener('click', () => {
+      document.getElementById('shop-screen').classList.add('hidden');
+      if (this.shopReturnState === 'gameover') {
+        document.getElementById('gameover-screen').classList.remove('hidden');
+        this.state = 'gameover';
+      } else {
+        this._refreshStartUI();
+        document.getElementById('start-screen').classList.remove('hidden');
+        this.state = 'start';
+      }
+    });
+
+    document.getElementById('mute-btn').addEventListener('click', (e) => {
+      const muted = sfx.toggleMute();
+      e.currentTarget.textContent = muted ? '🔇' : '🔊';
+    });
+
+    // Auth & Leaderboard UI
+    document.getElementById('open-auth-btn').addEventListener('click', () => {
+      document.getElementById('auth-error').classList.add('hidden');
+      document.getElementById('auth-screen').classList.remove('hidden');
+      document.getElementById('auth-username').focus();
+    });
+
+    document.getElementById('auth-cancel-btn').addEventListener('click', () => {
+      document.getElementById('auth-screen').classList.add('hidden');
+    });
+
+    document.getElementById('logout-btn').addEventListener('click', () => {
+      setAuthSession(null);
+      this._refreshStartUI();
+      this._loadLeaderboard();
+    });
+
+    document.getElementById('refresh-lb-btn').addEventListener('click', () => {
+      this._loadLeaderboard();
+    });
+
+    const handleAuth = async (isRegister) => {
+      const username = document.getElementById('auth-username').value.trim();
+      const password = document.getElementById('auth-password').value;
+      const errEl = document.getElementById('auth-error');
+      errEl.classList.add('hidden');
+
+      try {
+        const player = isRegister
+          ? await registerAccount(username, password, this.save)
+          : await loginAccount(username, password);
+        this._applyCloudPlayer(player);
+        document.getElementById('auth-screen').classList.add('hidden');
+        document.getElementById('auth-password').value = '';
+        this._refreshStartUI();
+        this._loadLeaderboard();
+        sfx.playUpgrade();
+      } catch (err) {
+        errEl.textContent = err.message || 'Något gick fel.';
+        errEl.classList.remove('hidden');
+      }
+    };
+
+    document.getElementById('auth-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleAuth(false);
+    });
+    document.getElementById('auth-register-btn').addEventListener('click', () => {
+      handleAuth(true);
+    });
+  }
+
+  _applyCloudPlayer(player) {
+    if (!player) return;
+    this.save.bestDistance = Number(player.bestDistance) || 0;
+    this.save.coins = Number(player.coins) || 0;
+    this.save.missionIndex = Number(player.missionIndex) || 0;
+    this.save.levels = {
+      ...this.save.levels,
+      ...(player.levels || {}),
+    };
+    persistSave(this.save);
+  }
+
+  async _loadLeaderboard() {
+    const list = document.getElementById('leaderboard-list');
+    if (!list) return;
+    try {
+      const rows = await fetchLeaderboard();
+      const session = getAuthSession();
+      const me = session?.username?.toLowerCase();
+
+      if (!rows.length) {
+        list.innerHTML = '<li class="lb-empty">Inga rekord än — bli först!</li>';
+        return;
+      }
+
+      list.innerHTML = '';
+      rows.forEach((r, idx) => {
+        const li = document.createElement('li');
+        const isMe = me && r.username.toLowerCase() === me;
+        li.className = `lb-row${isMe ? ' me' : ''}`;
+        const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
+        const left = document.createElement('span');
+        left.textContent = `${medal} ${r.username}`;
+        const right = document.createElement('strong');
+        right.textContent = `${r.bestDistance} m`;
+        li.appendChild(left);
+        li.appendChild(right);
+        list.appendChild(li);
+      });
+    } catch {
+      list.innerHTML = '<li class="lb-empty">Kunde inte nå topplistan just nu.</li>';
+    }
+  }
+
+  _refreshStartUI() {
+    document.getElementById('best-distance-start').textContent = `${this.save.bestDistance} m`;
+    document.getElementById('total-coins-start').textContent = `${this.save.coins}`;
+    const m = getCurrentMission(this.save);
+    document.getElementById('start-mission').textContent = `🎯 Aktivt uppdrag: ${m.label} (+${m.reward} 🧶)`;
+
+    const session = getAuthSession();
+    const label = document.getElementById('account-label');
+    const openBtn = document.getElementById('open-auth-btn');
+    const logoutBtn = document.getElementById('logout-btn');
+    if (session) {
+      label.textContent = `👤 ${session.username}`;
+      openBtn.classList.add('hidden');
+      logoutBtn.classList.remove('hidden');
+    } else {
+      label.textContent = 'Spelar som gäst';
+      openBtn.classList.remove('hidden');
+      logoutBtn.classList.add('hidden');
+    }
+    this._loadLeaderboard();
+  }
+
+  _seedBgClouds() {
+    this.bgClouds = [];
+    for (let i = 0; i < 8; i++) {
+      this.bgClouds.push({
+        x: Math.random() * 1800,
+        y: 65 + Math.random() * (this.height * 0.42),
+        scale: 0.7 + Math.random() * 0.85,
+        speed: 12 + Math.random() * 14,
+      });
+    }
+  }
+
+  startRun() {
+    const stats = computeStats(this.save);
+    this.balloon = new Balloon(180, this.height * 0.42, stats);
+    this.cameraX = 0;
+    this.distanceMeters = 0;
+    this.runCoins = 0;
+    this.runFuels = 0;
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    this.maxCombo = 1;
+    this.nextMilestone = 250;
+    this.activeBoss = null;
+    this.bossCount = 0;
+    this.nextBossMeter = 500;
+    this.bossFuelTimer = 0;
+
+    this.birds = [];
+    this.hawks = [];
+    this.embers = [];
+    this.icicles = [];
+    this.webs = [];
+    this.weatherZones = [];
+    this.thistles = [];
+    this.lightnings = [];
+    this.windGusts = [];
+    this.fuels = [];
+    this.coins = [];
+    this.particles = [];
+    this.floatingTexts = [];
+    this.slowTimer = 0;
+
+    this.nextHazardX = 560;
+    this.nextFuelMeter = 155;
+    this.nextCoinX = 380;
+    this.statusMessage = '';
+    this.statusTimer = 0;
+
+    document.getElementById('start-screen').classList.add('hidden');
+    document.getElementById('gameover-screen').classList.add('hidden');
+    document.getElementById('shop-screen').classList.add('hidden');
+    document.getElementById('boss-hud').classList.add('hidden');
+    document.getElementById('hud').classList.remove('hidden');
+
+    this.state = 'playing';
+  }
+
+  openShop() {
+    document.getElementById('start-screen').classList.add('hidden');
+    document.getElementById('gameover-screen').classList.add('hidden');
+    document.getElementById('hud').classList.add('hidden');
+    document.getElementById('shop-screen').classList.remove('hidden');
+    this.state = 'shop';
+    this._renderShop();
+  }
+
+  _renderShop() {
+    document.getElementById('shop-wallet').textContent = `${this.save.coins}`;
+    const list = document.getElementById('upgrades-list');
+    list.innerHTML = '';
+
+    UPGRADE_DEFS.forEach((def) => {
+      const lvl = this.save.levels[def.id] || 0;
+      const maxed = lvl >= def.maxLevel;
+      const cost = getUpgradeCost(def, lvl);
+      const canAfford = this.save.coins >= cost;
+
+      const card = document.createElement('div');
+      card.className = 'upgrade-card';
+      card.innerHTML = `
+        <div>
+          <div class="upgrade-top">
+            <span class="upgrade-name">${def.icon} ${def.name}</span>
+            <span class="upgrade-lvl">Nivå ${lvl}/${def.maxLevel}</span>
+          </div>
+          <p class="upgrade-desc">${def.desc(lvl)}</p>
+        </div>
+        <button class="upgrade-buy-btn" ${maxed || !canAfford ? 'disabled' : ''}>
+          ${maxed ? 'Fullt uppgraderad ✓' : `Uppgradera (${cost} 🧶)`}
+        </button>
+      `;
+
+      const btn = card.querySelector('.upgrade-buy-btn');
+      btn.addEventListener('click', () => {
+        if (!maxed && this.save.coins >= cost) {
+          this.save.coins -= cost;
+          this.save.levels[def.id] = lvl + 1;
+          persistSave(this.save);
+          syncProgress(this.save);
+          sfx.playUpgrade();
+          this._renderShop();
+        }
+      });
+
+      list.appendChild(card);
+    });
+  }
+
+  _endRun(reasonText) {
+    this.state = 'gameover';
+    document.getElementById('hud').classList.add('hidden');
+    document.getElementById('status-banner').classList.add('hidden');
+    document.getElementById('boss-hud').classList.add('hidden');
+
+    const dist = Math.floor(this.distanceMeters);
+    const distanceBonus = Math.floor(dist / 25);
+    const totalEarned = this.runCoins + distanceBonus;
+
+    this.save.coins += totalEarned;
+    if (dist > this.save.bestDistance) {
+      this.save.bestDistance = dist;
+    }
+    persistSave(this.save);
+    syncProgress(this.save).then(() => this._loadLeaderboard());
+
+    document.getElementById('gameover-reason').textContent = reasonText;
+    document.getElementById('gameover-title').textContent =
+      dist >= this.save.bestDistance && dist > 0 ? 'Nytt rekord!' : 'Färden avslutad!';
+    document.getElementById('final-distance').textContent = `${dist} m`;
+    document.getElementById('final-best').textContent = `${this.save.bestDistance} m`;
+    document.getElementById('final-coins').textContent = `+${totalEarned} 🧶`;
+    document.getElementById('shop-coins-badge').textContent = `${this.save.coins}`;
+    const nextM = getCurrentMission(this.save);
+    document.getElementById('gameover-mission').textContent = `🎯 Aktivt uppdrag: ${nextM.label} (+${nextM.reward} 🧶)`;
+
+    document.getElementById('gameover-screen').classList.remove('hidden');
+  }
+
+  _setStatus(msg) {
+    this.statusMessage = msg;
+    this.statusTimer = 1.1;
+  }
+
+  _spawnParticles(x, y, color, count = 8, speed = 80) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (0.3 + Math.random() * 0.7) * speed;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: 0.45 + Math.random() * 0.4,
+        maxLife: 0.85,
+        r: 2.5 + Math.random() * 3.5,
+        color,
+      });
+    }
+  }
+
+  _getGroundY(worldX) {
+    const base = this.height - 54;
+    return (
+      base +
+      Math.sin(worldX * 0.0032) * 18 +
+      Math.cos(worldX * 0.0075) * 9
+    );
+  }
+
+  _spawnSingleHazard(spawnX, diff) {
+    const roll = Math.random();
+
+    if (roll < 0.20) {
+      // Bird or bird flock
+      const flockSize =
+        this.distanceMeters > 220 && Math.random() < 0.35 + diff * 0.45
+          ? 2 + (Math.random() < diff * 0.65 ? 1 : 0)
+          : 1;
+      const baseY = 90 + Math.random() * (this.height - 250);
+      const speed = 130 + diff * 165 + Math.random() * 55;
+      for (let i = 0; i < flockSize; i++) {
+        this.birds.push(
+          new BirdHazard(spawnX + i * 50, baseY + (i % 2 === 0 ? -18 : 22) * i, speed, 16 + diff * 20)
+        );
+      }
+    } else if (roll < 0.31 && this.distanceMeters > 180) {
+      // Diving Hawk predator!
+      const hy = 70 + Math.random() * 90;
+      this.hawks.push(new HawkHazard(spawnX, hy, 200 + diff * 130));
+    } else if (roll < 0.46) {
+      // Heavy Rain or Hail storm cloud
+      const isHail = Math.random() < 0.4 + diff * 0.35;
+      const w = 150 + Math.random() * 85;
+      const h = this.height * (0.52 + Math.random() * 0.28);
+      const y = 30 + Math.random() * 65;
+      this.weatherZones.push(new WeatherZone(spawnX + w / 2, y, w, h, isHail ? 'hail' : 'rain'));
+    } else if (roll < 0.57) {
+      // Cold updraft that makes the balloon rise!
+      const w = 125 + Math.random() * 60;
+      const h = this.height * 0.64;
+      const y = this.height * 0.2;
+      this.weatherZones.push(new WeatherZone(spawnX + w / 2, y, w, h, 'cold'));
+    } else if (roll < 0.68) {
+      // Spiky wind-borne thistle
+      const ty = 95 + Math.random() * (this.height - 240);
+      this.thistles.push(new ThistleHazard(spawnX, ty, 75 + diff * 95, 22 + diff * 22));
+    } else if (roll < 0.77 && this.distanceMeters > 100) {
+      // Telegraphed lightning storm cloud
+      const w = 145;
+      const ly = 55 + Math.random() * 55;
+      const bh = Math.min(360, this.height - ly - 90);
+      this.lightnings.push(new LightningCloud(spawnX + w / 2, ly, w, bh));
+    } else if (roll < 0.85 && this.distanceMeters > 260) {
+      // Rising fiery embers from below
+      const count = 1 + (Math.random() < diff * 0.6 ? 1 : 0);
+      for (let i = 0; i < count; i++) {
+        this.embers.push(
+          new EmberHazard(spawnX + i * 65, this.height - 70, -(105 + diff * 55), -(45 + diff * 40))
+        );
+      }
+    } else if (roll < 0.92 && this.distanceMeters > 340) {
+      // Dropping icicle from above
+      this.icicles.push(new IcicleDrop(spawnX + 40, 62));
+    } else if (roll < 0.96 && this.distanceMeters > 140) {
+      // Sticky yarn web trap
+      const wy = 110 + Math.random() * (this.height - 260);
+      this.webs.push(new WebTrap(spawnX, wy));
+    } else {
+      // Horizontal wind gust
+      const dir = Math.random() < 0.76 ? -1 : 1;
+      const wy = 110 + Math.random() * (this.height - 260);
+      this.windGusts.push(new WindGust(spawnX + 100, wy, 210, 105, dir));
+    }
+  }
+
+  _updateSpawners() {
+    const spawnRightX = this.cameraX + this.width + 140;
+
+    // 1. Fuel canisters every ~155-225m
+    if (this.distanceMeters >= this.nextFuelMeter) {
+      const fy = 110 + Math.random() * (this.height - 270);
+      this.fuels.push(new FuelPickup(spawnRightX, fy));
+      const spacing = 160 + Math.min(70, this.distanceMeters * 0.02);
+      this.nextFuelMeter = this.distanceMeters + spacing;
+    }
+
+    // 2. Yarn coins
+    if (spawnRightX >= this.nextCoinX) {
+      const cy = 95 + Math.random() * (this.height - 250);
+      const count = 3 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < count; i++) {
+        this.coins.push(new CoinPickup(spawnRightX + i * 38, cy + Math.sin(i * 0.7) * 18));
+      }
+      this.nextCoinX = spawnRightX + 320 + Math.random() * 240;
+    }
+
+    // 3. Escalating multi-layered Hazards
+    if (spawnRightX >= this.nextHazardX) {
+      // Smooth endless difficulty curve (approaches 1.0 past ~3000m, keeps scaling speed)
+      const diff = 1 - Math.exp(-this.distanceMeters / 1400);
+      this._spawnSingleHazard(spawnRightX, diff);
+
+      // Chance for a second simultaneous hazard at different height/offset as you go further
+      if (this.distanceMeters > 350 && Math.random() < 0.14 + diff * 0.42) {
+        this._spawnSingleHazard(spawnRightX + 110 + Math.random() * 80, diff);
+      }
+
+      const minGap = 215 - diff * 105;
+      this.nextHazardX = spawnRightX + minGap + Math.random() * (135 - diff * 45);
+    }
+  }
+
+  _updatePlaying(dt, nowMs) {
+    const b = this.balloon;
+    const stats = b.stats;
+    const ctrl = this.input.getAxes();
+
+    // Update gamepad badge
+    const padBadge = document.getElementById('gamepad-badge');
+    const padStatus = document.getElementById('gamepad-status');
+    if (this.input.gamepadConnected) {
+      padBadge.classList.add('connected');
+      padBadge.classList.remove('muted');
+      padStatus.textContent = 'Joystick ansluten';
+    } else {
+      padBadge.classList.remove('connected');
+      padBadge.classList.add('muted');
+      padStatus.textContent = 'Tangentbord';
+    }
+
+    // Classic arcade side-scroller: camera scrolls steadily, balloon moves freely left/right on screen
+    if (this.slowTimer > 0) this.slowTimer = Math.max(0, this.slowTimer - dt);
+    const slowMult = this.slowTimer > 0 ? 0.42 : 1;
+
+    // Lock camera scrolling during boss fights!
+    if (this.activeBoss) {
+      // Emergency fuel drop during boss fights so you don't run dry
+      this.bossFuelTimer += dt;
+      if (this.bossFuelTimer >= 8.5 && b.fuel < stats.maxFuel * 0.72) {
+        this.bossFuelTimer = 0;
+        const fx = this.cameraX + 120 + Math.random() * (this.width - 240);
+        this.fuels.push(new FuelPickup(fx, 110 + Math.random() * (this.height * 0.4)));
+      }
+    } else if (this.distanceMeters >= this.nextBossMeter) {
+      // Trigger new Boss encounter!
+      this.activeBoss = createBossForCount(
+        this.bossCount,
+        this.cameraX + this.width + 110,
+        this.height * 0.35
+      );
+      this.bossFuelTimer = 0;
+      document.getElementById('boss-name').textContent = `👾 ${this.activeBoss.name}`;
+      document.getElementById('boss-hud').classList.remove('hidden');
+      this._setStatus(`⚠️ BOSS: ${this.activeBoss.name}!`);
+    }
+
+    const scrollSpeed = this.activeBoss ? 0 : stats.baseSpeed;
+    const moveSpeed = stats.steerSpeed * slowMult;
+    const targetSteerVx = ctrl.x * moveSpeed;
+    b.steerVx = (b.steerVx || 0) + (targetSteerVx - (b.steerVx || 0)) * Math.min(1, dt * 8.5);
+    b.vx = scrollSpeed + b.steerVx;
+
+    // Self-healing seam upgrade
+    if (stats.regenPerSec > 0 && b.hp > 0 && b.hp < stats.maxHp) {
+      b.hp = Math.min(stats.maxHp, b.hp + stats.regenPerSec * dt);
+    }
+
+    // Vertical forces
+    const gravity = 165;
+    let ay = gravity;
+
+    b.burnerActive = ctrl.burner && b.fuel > 0;
+    if (b.burnerActive) {
+      ay -= stats.burnerPower * Math.max(0.55, Math.abs(ctrl.y));
+      b.fuel = Math.max(0, b.fuel - stats.fuelBurnRate * dt);
+      sfx.playBurner(nowMs);
+      if (Math.random() < 0.45) {
+        this._spawnParticles(b.x, b.y + 18, '#ffd470', 1, 35);
+      }
+    } else if (ctrl.vent) {
+      ay += 170;
+    }
+
+    // Weather zone effects
+    const env = b.getEnvelopeCenter();
+    let inRain = false;
+    let inHail = false;
+    let inCold = false;
+
+    for (const wz of this.weatherZones) {
+      if (wz.contains(env.x, env.y)) {
+        if (wz.type === 'rain') {
+          inRain = true;
+          ay += 390 * stats.weatherResist;
+        } else if (wz.type === 'hail') {
+          inHail = true;
+          ay += 490 * stats.weatherResist;
+          b.hp = Math.max(0, b.hp - 14 * stats.damageMult * stats.weatherResist * dt);
+        } else if (wz.type === 'cold') {
+          inCold = true;
+          ay -= 410;
+        }
+      }
+    }
+
+    // Wind gusts (headwind/tailwind)
+    let windPush = 0;
+    let windDir = 0;
+    for (const wg of this.windGusts) {
+      if (wg.contains(env.x, env.y)) {
+        const resist = wg.dir < 0 ? stats.weatherResist : 1;
+        windPush += wg.dir * 135 * resist;
+        windDir = wg.dir;
+      }
+    }
+
+    if (inHail) this._setStatus('❄️ Hagel! Trycker ner hårt & sliter på tyget');
+    else if (inRain) this._setStatus('🌧️ Regn! Tungt regn trycker ner ballongen');
+    else if (inCold) this._setStatus('🌬️ Kyla! Ballongen stiger snabbt');
+    else if (windDir < 0) this._setStatus('💨 Motvind! Trycker ballongen bakåt');
+    else if (windDir > 0) this._setStatus('🍃 Medvind! Extra skjuts framåt');
+    else if (b.fuel <= 0) this._setStatus('⛽ Slut på bränsle!');
+
+    // Integrate velocity & position
+    b.vy += ay * dt;
+    b.vy *= Math.pow(0.86, dt * 6); // air drag
+    b.vy = Math.max(-320, Math.min(360, b.vy));
+
+    b.x += (b.vx + windPush) * dt;
+    b.y += b.vy * dt;
+
+    // Gentle ceiling clamp
+    if (b.y < 64) {
+      b.y = 64;
+      if (b.vy < 0) b.vy *= 0.25;
+    }
+
+    // Tilt feedback
+    const targetTilt = Math.max(-0.2, Math.min(0.2, (b.steerVx || 0) * 0.0007 + b.vy * 0.0004));
+    b.tilt += (targetTilt - b.tilt) * Math.min(1, dt * 6);
+
+    if (b.invulnTimer > 0) b.invulnTimer = Math.max(0, b.invulnTimer - dt);
+
+    // Steady camera scroll + keep balloon within left..right screen bounds
+    this.cameraX += scrollSpeed * dt;
+    const minScreenX = this.cameraX + 56;
+    const maxScreenX = this.cameraX + this.width - 72;
+    if (b.x < minScreenX) {
+      b.x = minScreenX;
+      if (b.steerVx < 0) b.steerVx = 0;
+    } else if (b.x > maxScreenX) {
+      b.x = maxScreenX;
+      if (b.steerVx > 0) b.steerVx = 0;
+    }
+    this.distanceMeters = Math.max(0, this.cameraX / PIXELS_PER_METER);
+
+    // Ground collision check
+    const groundY = this._getGroundY(b.x);
+    if (b.y + 52 >= groundY) {
+      if (b.fuel <= 0) {
+        this._endRun('BRÄNSLET TOG SLUT');
+        return;
+      }
+      b.y = groundY - 52;
+      if (b.vy > 40) {
+        b.hp = Math.max(0, b.hp - 18 * stats.damageMult);
+        b.vy = -120;
+        sfx.playHit();
+        this._spawnParticles(b.x, groundY - 6, '#82a86e', 10, 90);
+      } else {
+        b.vy = -45;
+      }
+    }
+
+    // Update & collide birds
+    for (const bird of this.birds) {
+      bird.update(dt, this.time);
+      if (!bird.hit && b.invulnTimer <= 0) {
+        const dx = bird.x - env.x;
+        const dy = bird.y - env.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < bird.radius + b.envelopeRadius - 4) {
+          bird.hit = true;
+          const dmg = Math.round(24 * stats.damageMult);
+          b.hp = Math.max(0, b.hp - dmg);
+          b.invulnTimer = 0.85;
+          b.vy += 45;
+          sfx.playHit();
+          this._setStatus('🐦 Fågelnäbb tog hål i tyget!');
+          this._spawnParticles(bird.x, bird.y, '#f2e8d5', 12, 120);
+        }
+      }
+    }
+
+    // Update & collide thistles
+    for (const th of this.thistles) {
+      th.update(dt, this.time);
+      if (!th.hit && b.invulnTimer <= 0) {
+        const dist = Math.hypot(th.x - env.x, th.y - env.y);
+        if (dist < th.radius + b.envelopeRadius - 4) {
+          th.hit = true;
+          const dmg = Math.round(28 * stats.damageMult);
+          b.hp = Math.max(0, b.hp - dmg);
+          b.invulnTimer = 0.85;
+          b.vy += 35;
+          sfx.playHit();
+          this._setStatus('🌵 Taggig tistel rev i tyget!');
+          this._spawnParticles(th.x, th.y, '#d95d47', 12, 110);
+        }
+      }
+    }
+
+    // Update & collide lightning clouds
+    for (const lc of this.lightnings) {
+      lc.update(dt);
+      if (!lc.hasHitThisStrike && b.invulnTimer <= 0 && lc.hitsPoint(env.x, env.y)) {
+        lc.hasHitThisStrike = true;
+        const dmg = Math.round(30 * stats.damageMult);
+        b.hp = Math.max(0, b.hp - dmg);
+        b.invulnTimer = 0.9;
+        b.vy += 65;
+        sfx.playHit();
+        this._setStatus('⚡ Blixtnedslag i ballongen!');
+        this._spawnParticles(env.x, env.y, '#ffe97d', 16, 150);
+      }
+    }
+
+    // Update & collide diving hawks
+    for (const hawk of this.hawks) {
+      hawk.update(dt, env.y, env.x);
+      if (!hawk.hit && b.invulnTimer <= 0) {
+        const dist = Math.hypot(hawk.x - env.x, hawk.y - env.y);
+        if (dist < hawk.radius + b.envelopeRadius - 4) {
+          hawk.hit = true;
+          const dmg = Math.round(28 * stats.damageMult);
+          b.hp = Math.max(0, b.hp - dmg);
+          b.invulnTimer = 0.85;
+          b.vy += 55;
+          sfx.playHit();
+          this._setStatus('🦅 Dykande hök rev tyget!');
+          this._spawnParticles(hawk.x, hawk.y, '#c97b5d', 14, 130);
+        }
+      }
+    }
+
+    // Update & collide rising embers
+    for (const em of this.embers) {
+      em.update(dt, this.time);
+      if (!em.hit && b.invulnTimer <= 0) {
+        const dist = Math.hypot(em.x - env.x, em.y - env.y);
+        if (dist < em.radius + b.envelopeRadius - 4) {
+          em.hit = true;
+          const dmg = Math.round(20 * stats.damageMult);
+          b.hp = Math.max(0, b.hp - dmg);
+          b.invulnTimer = 0.75;
+          b.vy -= 90;
+          sfx.playHit();
+          this._setStatus('🔥 Het gnista brände hål!');
+          this._spawnParticles(em.x, em.y, '#ff9d47', 12, 110);
+        }
+      }
+    }
+
+    // Update & collide dropping icicles
+    for (const ic of this.icicles) {
+      ic.update(dt, env.x);
+      if (!ic.hit && b.invulnTimer <= 0) {
+        const dist = Math.hypot(ic.x - env.x, ic.y - env.y);
+        if (dist < ic.radius + b.envelopeRadius - 4) {
+          ic.hit = true;
+          const dmg = Math.round(26 * stats.damageMult);
+          b.hp = Math.max(0, b.hp - dmg);
+          b.invulnTimer = 0.85;
+          b.vy += 120;
+          sfx.playHit();
+          this._setStatus('🧊 Istapp träffade ballongen!');
+          this._spawnParticles(ic.x, ic.y, '#dff5ff', 14, 120);
+        }
+      }
+    }
+
+    // Collide sticky yarn webs
+    for (const web of this.webs) {
+      if (!web.hit) {
+        const dist = Math.hypot(web.x - env.x, web.y - env.y);
+        if (dist < web.radius + b.envelopeRadius - 6) {
+          web.hit = true;
+          this.slowTimer = 1.8;
+          b.vy *= 0.35;
+          sfx.playHit();
+          this._setStatus('🕸️ Klibbigt garnnät bromsar dig!');
+          this._spawnParticles(web.x, web.y, '#f8f4ec', 10, 70);
+        }
+      }
+    }
+
+    // Update & collect fuel (with magnet pull)
+    for (const fuel of this.fuels) {
+      fuel.update(this.time);
+      if (!fuel.collected) {
+        const dx = b.x - fuel.x;
+        const dy = (b.y + 8) - fuel.y;
+        const dist = Math.hypot(dx, dy);
+        if (stats.magnetRange > 0 && dist < fuel.radius + 36 + stats.magnetRange) {
+          fuel.x += (dx / Math.max(1, dist)) * 220 * dt;
+          fuel.baseY += (dy / Math.max(1, dist)) * 220 * dt;
+          fuel.y = fuel.baseY;
+        }
+        if (dist < fuel.radius + 36) {
+          fuel.collected = true;
+          this.runFuels += 1;
+          b.fuel = Math.min(stats.maxFuel, b.fuel + stats.maxFuel * 0.42);
+          sfx.playFuel();
+          this._setStatus('⛽ Bränsle påfyllt!');
+          this.floatingTexts.push(new FloatingText(fuel.x, fuel.y - 14, '+42% ⛽', '#ffd980'));
+          this._spawnParticles(fuel.x, fuel.y, '#dfa23b', 12, 100);
+        }
+      }
+    }
+
+    // Combo timer decay
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) {
+        this.comboCount = 0;
+      }
+    }
+
+    // Collect coins with combo multiplier + magnet + luck
+    for (const coin of this.coins) {
+      if (!coin.collected) {
+        const dx = b.x - coin.x;
+        const dy = (b.y + 6) - coin.y;
+        const dist = Math.hypot(dx, dy);
+        if (stats.magnetRange > 0 && dist < coin.radius + 36 + stats.magnetRange) {
+          coin.x += (dx / Math.max(1, dist)) * 260 * dt;
+          coin.y += (dy / Math.max(1, dist)) * 260 * dt;
+        }
+        if (dist < coin.radius + 36) {
+          coin.collected = true;
+          this.comboCount += 1;
+          this.comboTimer = 2.4;
+          const mult = Math.min(4, 1 + Math.floor((this.comboCount - 1) / 3));
+          this.maxCombo = Math.max(this.maxCombo, mult);
+          const gained = Math.max(1, Math.round(mult * stats.coinBonusMult));
+          this.runCoins += gained;
+          sfx.playCoin();
+          const label = mult > 1 ? `+${gained} 🧶 (x${mult})` : `+${gained} 🧶`;
+          this.floatingTexts.push(new FloatingText(coin.x, coin.y - 10, label, '#ffe88a'));
+          this._spawnParticles(coin.x, coin.y, '#ffe07d', 7, 70);
+        }
+      }
+    }
+
+    // Distance milestones every 250 m
+    if (this.distanceMeters >= this.nextMilestone) {
+      const mDist = this.nextMilestone;
+      this.nextMilestone += 250;
+      const mBonus = Math.round(15 * stats.coinBonusMult);
+      this.runCoins += mBonus;
+      b.hp = Math.min(stats.maxHp, b.hp + 10);
+      sfx.playUpgrade();
+      this._setStatus(`🏁 Milstolpe ${mDist} m! +${mBonus} 🧶 & +10 tyg`);
+      this.floatingTexts.push(new FloatingText(b.x, b.y - 65, `🏁 ${mDist} m! +${mBonus} 🧶`, '#a8f0c6'));
+    }
+
+    // Live mission tracking & completion
+    const mission = getCurrentMission(this.save);
+    let mProgress = 0;
+    if (mission.type === 'distance') mProgress = Math.floor(this.distanceMeters);
+    else if (mission.type === 'coins') mProgress = this.runCoins;
+    else if (mission.type === 'fuels') mProgress = this.runFuels;
+    else if (mission.type === 'combo') mProgress = this.maxCombo;
+
+    if (mProgress >= mission.target) {
+      this.runCoins += mission.reward;
+      this.save.missionIndex = (this.save.missionIndex || 0) + 1;
+      persistSave(this.save);
+      sfx.playUpgrade();
+      this._setStatus(`🎯 Uppdrag klart! +${mission.reward} 🧶`);
+      this.floatingTexts.push(new FloatingText(b.x, b.y - 88, `🎯 Klart! +${mission.reward} 🧶`, '#ffe88a'));
+    }
+
+    // Particles & floating texts
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) this.particles.splice(i, 1);
+    }
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      this.floatingTexts[i].update(dt);
+      if (this.floatingTexts[i].life <= 0) this.floatingTexts.splice(i, 1);
+    }
+
+    // Prune offscreen entities
+    const pruneLeft = this.cameraX - 260;
+    this.birds = this.birds.filter((o) => o.x > pruneLeft && !o.hit);
+    this.hawks = this.hawks.filter((o) => o.x > pruneLeft && !o.hit);
+    this.embers = this.embers.filter((o) => o.x > pruneLeft && o.y > -40 && !o.hit);
+    this.icicles = this.icicles.filter((o) => o.x > pruneLeft && o.y < this.height + 40 && !o.hit);
+    this.webs = this.webs.filter((o) => o.x > pruneLeft && !o.hit);
+    this.thistles = this.thistles.filter((o) => o.x > pruneLeft && !o.hit);
+    this.weatherZones = this.weatherZones.filter((o) => o.x + o.width / 2 > pruneLeft);
+    this.lightnings = this.lightnings.filter((o) => o.x + o.width / 2 > pruneLeft);
+    this.windGusts = this.windGusts.filter((o) => o.x + o.width / 2 > pruneLeft);
+    this.fuels = this.fuels.filter((o) => o.x > pruneLeft && !o.collected);
+    this.coins = this.coins.filter((o) => o.x > pruneLeft && !o.collected);
+
+    // Update & collide Active Boss (Mario-style stomp + push)
+    if (this.activeBoss) {
+      const boss = this.activeBoss;
+      const arenaLeft = this.cameraX;
+      const arenaRight = this.cameraX + this.width;
+      const arenaGround = this._getGroundY(boss.x);
+
+      boss.update(dt, this.time, arenaLeft, arenaRight, arenaGround, b.x, b.y, (px, py, vx, vy) => {
+        // Boss projectile: fast bird/hailstone
+        const proj = new BirdHazard(px, py, Math.abs(vx), 8);
+        this.birds.push(proj);
+      });
+
+      // StormGolemBoss lightning bolt check
+      if (boss.lightningActive && b.invulnTimer <= 0) {
+        if (Math.abs(env.x - boss.x) < 38 && env.y > boss.y + 20) {
+          b.hp = Math.max(0, b.hp - Math.round(24 * stats.damageMult));
+          b.invulnTimer = 0.9;
+          sfx.playHit();
+          this._setStatus('⚡ Bossens blixt träffade!');
+          this._spawnParticles(env.x, env.y, '#ffe97d', 14, 130);
+        }
+      }
+
+      // Collision between Balloon & Boss
+      const dx = b.x - boss.x;
+      const dy = (b.y - 6) - boss.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < boss.radius + 34) {
+        const isStomp = b.y + 28 < boss.y && b.vy > -25;
+        const isStrongPush = Math.abs(b.steerVx || 0) > 135;
+
+        if (isStomp && boss.canStomp()) {
+          if (boss.takeDamage(1, (b.steerVx || 0) * 0.45, 75)) {
+            b.vy = -265;
+            b.invulnTimer = 0.35;
+            sfx.playUpgrade();
+            this.floatingTexts.push(new FloatingText(boss.x, boss.y - 45, '💥 TRAMP!', '#ffe88a'));
+            this._spawnParticles(boss.x, boss.y - 25, '#ffe88a', 14, 130);
+          }
+        } else if (isStrongPush && boss.canStomp()) {
+          const pushDir = Math.sign(b.steerVx || 1);
+          if (boss.takeDamage(1, pushDir * 290, -35)) {
+            b.steerVx = -pushDir * 140;
+            b.invulnTimer = 0.45;
+            sfx.playHit();
+            this.floatingTexts.push(new FloatingText(boss.x, boss.y - 45, '💨 KNUFF!', '#a8f0c6'));
+            this._spawnParticles(boss.x, boss.y, '#fff5dc', 12, 110);
+          }
+        } else if (b.invulnTimer <= 0) {
+          b.hp = Math.max(0, b.hp - Math.round(22 * stats.damageMult));
+          b.invulnTimer = 0.9;
+          b.vy = dy < 0 ? -190 : 120;
+          b.steerVx = dx < 0 ? -160 : 160;
+          sfx.playHit();
+          this._setStatus(boss.canStomp() ? '💥 Hoppa PÅ bossen ovanifrån!' : '🌵 Akta taggarna! Vänta tills de fälls in');
+          this._spawnParticles(env.x, env.y, '#d95d47', 12, 120);
+        }
+      }
+
+      // Update Boss HUD
+      const bossPct = Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100));
+      document.getElementById('boss-hp-bar').style.width = `${bossPct}%`;
+      document.getElementById('boss-hint').textContent = boss.canStomp()
+        ? 'Hoppa på eller knuffa undan!'
+        : 'Akta taggarna — vänta!';
+
+      // Boss defeated!
+      if (boss.defeated) {
+        const reward = Math.round((45 + this.bossCount * 25) * stats.coinBonusMult);
+        this.runCoins += reward;
+        b.hp = Math.min(stats.maxHp, b.hp + 25);
+        b.fuel = Math.min(stats.maxFuel, b.fuel + stats.maxFuel * 0.35);
+        this.bossCount += 1;
+        this.nextBossMeter += 500;
+        this.activeBoss = null;
+        document.getElementById('boss-hud').classList.add('hidden');
+        sfx.playUpgrade();
+        this._setStatus(`🏆 Boss besegrad! +${reward} 🧶, +25 tyg & +35% bränsle!`);
+        this.floatingTexts.push(new FloatingText(boss.x, boss.y - 30, `🏆 +${reward} 🧶`, '#ffe88a'));
+        this._spawnParticles(boss.x, boss.y, '#ffe07d', 28, 180);
+      }
+    }
+
+    if (!this.activeBoss) {
+      this._updateSpawners();
+    }
+
+    // Check fabric failure
+    if (b.hp <= 0) {
+      this._endRun('BALLONGTYGET SPRACK');
+      return;
+    }
+
+    // Status banner timer
+    if (this.statusTimer > 0) {
+      this.statusTimer -= dt;
+      const banner = document.getElementById('status-banner');
+      banner.textContent = this.statusMessage;
+      banner.classList.remove('hidden');
+    } else {
+      document.getElementById('status-banner').classList.add('hidden');
+    }
+
+    // Update HUD
+    const fuelPct = Math.max(0, Math.min(100, (b.fuel / stats.maxFuel) * 100));
+    const hpPct = Math.max(0, Math.min(100, (b.hp / stats.maxHp) * 100));
+    document.getElementById('fuel-bar').style.width = `${fuelPct}%`;
+    document.getElementById('fuel-text').textContent = `${Math.ceil(b.fuel)} / ${stats.maxFuel}`;
+    document.getElementById('hp-bar').style.width = `${hpPct}%`;
+    document.getElementById('hp-text').textContent = `${Math.ceil(b.hp)} / ${stats.maxHp}`;
+    document.getElementById('distance-value').textContent = `${Math.floor(this.distanceMeters)}`;
+    document.getElementById('run-coins').textContent = `${this.runCoins}`;
+
+    const comboMult = Math.min(4, 1 + Math.floor(Math.max(0, this.comboCount - 1) / 3));
+    const comboPill = document.getElementById('combo-pill');
+    if (this.comboTimer > 0 && comboMult > 1) {
+      comboPill.textContent = `x${comboMult}`;
+      comboPill.classList.remove('hidden');
+    } else {
+      comboPill.classList.add('hidden');
+    }
+
+    const activeM = getCurrentMission(this.save);
+    let curP = 0;
+    if (activeM.type === 'distance') curP = Math.floor(this.distanceMeters);
+    else if (activeM.type === 'coins') curP = this.runCoins;
+    else if (activeM.type === 'fuels') curP = this.runFuels;
+    else if (activeM.type === 'combo') curP = this.maxCombo;
+    document.getElementById('hud-mission').textContent = `🎯 ${activeM.label} (${Math.min(curP, activeM.target)}/${activeM.target})`;
+  }
+
+  _drawParallaxHill(ctx, parallax, baseY, amp1, freq1, amp2, freq2, fill, stitchColor) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, this.height);
+    const step = 28;
+    for (let sx = 0; sx <= this.width + step; sx += step) {
+      const wx = sx + this.cameraX * parallax;
+      const hy = baseY + Math.sin(wx * freq1) * amp1 + Math.cos(wx * freq2) * amp2;
+      ctx.lineTo(sx, hy);
+    }
+    ctx.lineTo(this.width, this.height);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+
+    if (this.feltPattern) {
+      ctx.fillStyle = this.feltPattern;
+      ctx.fill();
+    }
+
+    // Stitched edge along the hill ridge
+    ctx.beginPath();
+    for (let sx = 0; sx <= this.width + step; sx += step) {
+      const wx = sx + this.cameraX * parallax;
+      const hy = baseY + Math.sin(wx * freq1) * amp1 + Math.cos(wx * freq2) * amp2 + 5;
+      if (sx === 0) ctx.moveTo(sx, hy);
+      else ctx.lineTo(sx, hy);
+    }
+    drawStitchedStroke(ctx, stitchColor, 2, [7, 6]);
+    ctx.restore();
+  }
+
+  _drawScene() {
+    const ctx = this.ctx;
+    const biome = getBiomeState(this.distanceMeters);
+
+    if (this.state === 'playing') {
+      document.getElementById('biome-name').textContent = biome.name;
+    }
+
+    // Sky gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, this.height);
+    skyGrad.addColorStop(0, biome.skyTop);
+    skyGrad.addColorStop(1, biome.skyBottom);
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    // Stars (at night biome)
+    if (biome.starsAlpha > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = biome.starsAlpha * 0.85;
+      ctx.fillStyle = '#fff9e6';
+      for (let i = 0; i < 36; i++) {
+        const sx = ((i * 197 + 41) % this.width);
+        const sy = ((i * 89 + 23) % (this.height * 0.55));
+        ctx.beginPath();
+        ctx.arc(sx, sy, (i % 3 === 0 ? 2 : 1.2), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Aurora (at night biome)
+    if (biome.auroraAlpha > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = biome.auroraAlpha * 0.28;
+      const aurGrad = ctx.createLinearGradient(0, 40, this.width, 190);
+      aurGrad.addColorStop(0, '#6ee7b7');
+      aurGrad.addColorStop(0.5, '#60a5fa');
+      aurGrad.addColorStop(1, '#c084fc');
+      ctx.fillStyle = aurGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, 120);
+      for (let x = 0; x <= this.width; x += 40) {
+        const y = 95 + Math.sin(x * 0.008 + this.time * 0.8) * 32;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(this.width, 210);
+      ctx.lineTo(0, 210);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Chalky sun / moon
+    ctx.save();
+    const sunX = this.width * 0.78;
+    const sunY = this.height * 0.2;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 42, 0, Math.PI * 2);
+    ctx.fillStyle = biome.sunColor;
+    ctx.fill();
+    drawStitchedStroke(ctx, 'rgba(255, 250, 230, 0.65)', 2.4, [6, 5]);
+    ctx.restore();
+
+    // Soft stitched background clouds
+    for (const c of this.bgClouds) {
+      const cx = ((c.x - this.cameraX * 0.14 - this.time * c.speed) % (this.width + 260) + (this.width + 260)) % (this.width + 260) - 130;
+      ctx.save();
+      ctx.translate(cx, c.y);
+      ctx.scale(c.scale, c.scale);
+      ctx.fillStyle = 'rgba(255, 250, 240, 0.62)';
+      ctx.beginPath();
+      ctx.arc(-22, 6, 18, 0, Math.PI * 2);
+      ctx.arc(0, -4, 24, 0, Math.PI * 2);
+      ctx.arc(24, 6, 17, 0, Math.PI * 2);
+      ctx.fill();
+      drawStitchedStroke(ctx, 'rgba(130, 115, 100, 0.22)', 1.5, [4, 4]);
+      ctx.restore();
+    }
+
+    // Parallax felt hills
+    this._drawParallaxHill(ctx, 0.2, this.height - 145, 34, 0.0022, 14, 0.005, biome.farHill, biome.stitchColor);
+    this._drawParallaxHill(ctx, 0.45, this.height - 98, 26, 0.0028, 11, 0.0065, biome.midHill, biome.stitchColor);
+
+    // Foreground ground
+    this._drawParallaxHill(ctx, 1.0, this.height - 54, 18, 0.0032, 9, 0.0075, biome.nearGround, biome.stitchColor);
+
+    // World space entities
+    ctx.save();
+    ctx.translate(-this.cameraX, 0);
+
+    for (const wz of this.weatherZones) wz.draw(ctx, this.time);
+    for (const wg of this.windGusts) wg.draw(ctx, this.time);
+    for (const web of this.webs) web.draw(ctx);
+    for (const lc of this.lightnings) lc.draw(ctx, this.time);
+    for (const ic of this.icicles) ic.draw(ctx, this.time);
+    for (const em of this.embers) em.draw(ctx, this.time);
+    for (const coin of this.coins) coin.draw(ctx, this.time);
+    for (const fuel of this.fuels) fuel.draw(ctx);
+    for (const th of this.thistles) th.draw(ctx, this.time);
+    for (const bird of this.birds) bird.draw(ctx, this.time);
+    for (const hawk of this.hawks) hawk.draw(ctx, this.time);
+    if (this.activeBoss) this.activeBoss.draw(ctx, this.time);
+
+    if (this.balloon) {
+      this.balloon.draw(ctx, this.knitPattern, this.time);
+    } else if (this.state === 'start') {
+      // Idle showcase balloon on start screen
+      const demo = new Balloon(this.width * 0.22, this.height * 0.46 + Math.sin(this.time * 1.6) * 14, computeStats(this.save));
+      demo.burnerActive = Math.sin(this.time * 2.5) > 0.2;
+      demo.draw(ctx, this.knitPattern, this.time);
+    }
+
+    for (const ft of this.floatingTexts) ft.draw(ctx);
+
+    for (const p of this.particles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+
+    // Subtle overall felt/chalk paper grain overlay
+    if (this.feltPattern) {
+      ctx.save();
+      ctx.fillStyle = this.feltPattern;
+      ctx.fillRect(0, 0, this.width, this.height);
+      ctx.restore();
+    }
+  }
+
+  _loop(nowMs) {
+    const dt = Math.min(0.05, (nowMs - this.lastFrame) / 1000);
+    this.lastFrame = nowMs;
+    this.time += dt;
+
+    if (this.state === 'playing') {
+      this._updatePlaying(dt, nowMs);
+    }
+
+    this._drawScene();
+    requestAnimationFrame((ts) => this._loop(ts));
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  new Game();
+});

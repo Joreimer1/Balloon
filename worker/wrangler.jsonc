@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "garn-och-skyar-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-16",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "garn-och-skyar-db",
+      "database_id": "4fd3f4db-51c1-4671-bfb0-24c095e44198"
+    }
+  ]
+}

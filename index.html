@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Garn &amp; Skyar — Ballongfärd</title>
+  <link rel="stylesheet" href="style.css?v=2" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Top HUD (visible during flight) -->
+    <div id="hud" class="hidden">
+      <div class="hud-left">
+        <div class="hud-card">
+          <div class="hud-label">BRÄNSLE</div>
+          <div class="meter-track">
+            <div id="fuel-bar" class="meter-fill fuel-fill"></div>
+          </div>
+          <div id="fuel-text" class="hud-sub">100 / 100</div>
+        </div>
+
+        <div class="hud-card">
+          <div class="hud-label">BALLONGTYG</div>
+          <div class="meter-track">
+            <div id="hp-bar" class="meter-fill hp-fill"></div>
+          </div>
+          <div id="hp-text" class="hud-sub">100 / 100</div>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div class="distance-badge">
+          <span id="distance-value">0</span> <span class="unit">m</span>
+        </div>
+        <div class="center-pills">
+          <div id="biome-name" class="biome-pill">Gröna Ängar</div>
+          <div id="hud-mission" class="mission-pill">🎯 Uppdrag: 0/250 m</div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="hud-card compact">
+          <span class="coin-icon">🧶</span>
+          <span id="run-coins">0</span>
+          <span id="combo-pill" class="combo-pill hidden">x2</span>
+        </div>
+        <div id="gamepad-badge" class="hud-card compact muted" title="Joystick / Handkontroll">
+          🎮 <span id="gamepad-status">Tangentbord</span>
+        </div>
+        <button id="mute-btn" class="icon-btn" title="Ljud på/av">🔊</button>
+      </div>
+    </div>
+
+    <!-- Weather / status warning banner -->
+    <div id="status-banner" class="hidden"></div>
+
+    <!-- Boss Health Bar -->
+    <div id="boss-hud" class="hidden">
+      <div class="boss-name-row">
+        <span id="boss-name">BOSS</span>
+        <span id="boss-hint">Hoppa på eller knuffa undan!</span>
+      </div>
+      <div class="boss-bar-track">
+        <div id="boss-hp-bar" class="boss-bar-fill"></div>
+      </div>
+    </div>
+
+    <!-- Start / Title Screen -->
+    <div id="start-screen" class="overlay">
+      <div class="felt-panel title-panel">
+        <div class="stitch-corner tl"></div>
+        <div class="stitch-corner tr"></div>
+        <div class="stitch-corner bl"></div>
+        <div class="stitch-corner br"></div>
+
+        <div class="title-top-row">
+          <div class="badge-top">VIRKAD BALLONGFÄRD</div>
+          <div id="account-bar" class="account-bar">
+            <span id="account-label">Spelar som gäst</span>
+            <button id="open-auth-btn" class="mini-btn">Logga in / Konto</button>
+            <button id="logout-btn" class="mini-btn hidden">Logga ut</button>
+          </div>
+        </div>
+        <h1>Garn &amp; Skyar</h1>
+        <p class="subtitle">
+          Styr din virkade luftballong så långt du kan! Akta dig för vassa fågelnäbbar,
+          tunga hagelskurar och iskalla uppvindar. Håll utkik efter bränsledunkar längs vägen.
+        </p>
+
+        <div class="controls-grid">
+          <div class="control-item">
+            <kbd>↑</kbd> / <kbd>W</kbd>
+            <span>Tänd brännaren (stig)</span>
+          </div>
+          <div class="control-item">
+            <kbd>↓</kbd> / <kbd>S</kbd>
+            <span>Släpp ut luft (sjunk)</span>
+          </div>
+          <div class="control-item">
+            <kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd>
+            <span>Styr fart framåt / bromsa</span>
+          </div>
+          <div class="control-item">
+            <span class="joy-badge">🎮 Joystick</span>
+            <span>Stöder handkontroll automatiskt</span>
+          </div>
+        </div>
+
+        <div class="record-row">
+          <span>Bästa sträcka: <strong id="best-distance-start">0 m</strong></span>
+          <span>Garnmynt: <strong id="total-coins-start">0</strong> 🧶</span>
+        </div>
+        <div id="start-mission" class="mission-banner">🎯 Aktivt uppdrag: —</div>
+
+        <div class="leaderboard-box">
+          <div class="leaderboard-header">
+            <span>🏆 Topplista (Alla spelare)</span>
+            <button id="refresh-lb-btn" class="mini-btn" title="Uppdatera topplistan">↻</button>
+          </div>
+          <ol id="leaderboard-list" class="leaderboard-list">
+            <li class="lb-empty">Laddar topplista...</li>
+          </ol>
+        </div>
+
+        <div class="btn-row">
+          <button id="start-btn" class="primary-btn">Starta färden</button>
+          <button id="open-shop-start-btn" class="secondary-btn">Verkstad &amp; Uppgraderingar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over / Summary Screen -->
+    <div id="gameover-screen" class="overlay hidden">
+      <div class="felt-panel summary-panel">
+        <div class="badge-top" id="gameover-reason">BRÄNSLET TOG SLUT</div>
+        <h2 id="gameover-title">Färden avslutad!</h2>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-label">STRÄCKA</div>
+            <div class="stat-val" id="final-distance">0 m</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">REKORD</div>
+            <div class="stat-val" id="final-best">0 m</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">INSAMLAT</div>
+            <div class="stat-val" id="final-coins">+0 🧶</div>
+          </div>
+        </div>
+        <div id="gameover-mission" class="mission-banner">🎯 Nästa uppdrag: —</div>
+
+        <div class="btn-row">
+          <button id="retry-btn" class="primary-btn">Flyg igen</button>
+          <button id="open-shop-over-btn" class="secondary-btn">Verkstad (<span id="shop-coins-badge">0</span> 🧶)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Workshop / Upgrades Screen -->
+    <div id="shop-screen" class="overlay hidden">
+      <div class="felt-panel shop-panel">
+        <div class="shop-header">
+          <div>
+            <div class="badge-top">VERKSTAD</div>
+            <h2>Uppgradera farkosten</h2>
+          </div>
+          <div class="wallet-pill">
+            <span>🧶</span>
+            <strong id="shop-wallet">0</strong>
+          </div>
+        </div>
+
+        <div id="upgrades-list" class="upgrades-grid"></div>
+
+        <div class="btn-row">
+          <button id="shop-fly-btn" class="primary-btn">Ut och flyg!</button>
+          <button id="shop-back-btn" class="secondary-btn">Tillbaka</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Login / Register Screen -->
+    <div id="auth-screen" class="overlay hidden">
+      <div class="felt-panel auth-panel">
+        <div class="badge-top">FAMILJETÄVLING</div>
+        <h2>Logga in eller skapa konto</h2>
+        <p class="subtitle">
+          Välj ett användarnamn och lösenord så sparas ditt rekord och dina uppgraderingar i molnet!
+        </p>
+
+        <form id="auth-form" class="auth-form">
+          <label class="auth-label">
+            Användarnamn
+            <input id="auth-username" type="text" maxlength="20" placeholder="t.ex. Anna, Erik, Mamma..." required />
+          </label>
+          <label class="auth-label">
+            Lösenord
+            <input id="auth-password" type="password" minlength="3" placeholder="Minst 3 tecken" required />
+          </label>
+          <div id="auth-error" class="auth-error hidden"></div>
+          <div class="btn-row">
+            <button id="auth-login-btn" type="submit" class="primary-btn">Logga in</button>
+            <button id="auth-register-btn" type="button" class="secondary-btn">Skapa nytt konto</button>
+          </div>
+          <button id="auth-cancel-btn" type="button" class="text-btn">Avbryt (spela som gäst)</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/game.js"></script>
+</body>
+</html>

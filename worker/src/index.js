@@ -1,0 +1,228 @@
+// Cloudflare Worker API for Garn & Skyar (Auth + D1 Highscore Leaderboard)
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...CORS_HEADERS,
+    },
+  });
+}
+
+function toHex(buf) {
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function hashPassword(password, salt) {
+  const data = new TextEncoder().encode(`${salt}:${password}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return toHex(digest);
+}
+
+async function getHmacKey(secret) {
+  const keyData = new TextEncoder().encode(secret || 'garn-och-skyar-family-key-2026');
+  return crypto.subtle.importKey(
+    'raw',
+    keyData,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign', 'verify']
+  );
+}
+
+async function signToken(username, secret) {
+  const payload = btoa(unescape(encodeURIComponent(JSON.stringify({ u: username, iat: Date.now() }))));
+  const key = await getHmacKey(secret);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
+  return `${payload}.${toHex(sig)}`;
+}
+
+async function verifyToken(token, secret) {
+  if (!token || !token.includes('.')) return null;
+  const [payload, sigHex] = token.split('.');
+  if (!payload || !sigHex) return null;
+  const key = await getHmacKey(secret);
+  const expectedSig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
+  if (toHex(expectedSig) !== sigHex) return null;
+  try {
+    const parsed = JSON.parse(decodeURIComponent(escape(atob(payload))));
+    return parsed.u || null;
+  } catch {
+    return null;
+  }
+}
+
+function formatPlayer(row) {
+  let levels = {};
+  try {
+    levels = JSON.parse(row.levels_json || '{}');
+  } catch {
+    levels = {};
+  }
+  return {
+    username: row.username,
+    bestDistance: Number(row.best_distance) || 0,
+    coins: Number(row.coins) || 0,
+    missionIndex: Number(row.mission_index) || 0,
+    levels,
+  };
+}
+
+export default {
+  async fetch(request, env) {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const secret = env.AUTH_SECRET || 'garn-och-skyar-jul-2026';
+
+    try {
+      // GET /api/leaderboard — public Top 15 scores for the start page
+      if (path === '/api/leaderboard' && request.method === 'GET') {
+        const { results } = await env.DB.prepare(
+          'SELECT username, best_distance, updated_at FROM players ORDER BY best_distance DESC, updated_at ASC LIMIT 15'
+        ).all();
+
+        return json({
+          leaderboard: (results || []).map((r) => ({
+            username: r.username,
+            bestDistance: Number(r.best_distance) || 0,
+            updatedAt: r.updated_at,
+          })),
+        });
+      }
+
+      // POST /api/register — create new user with username & password
+      if (path === '/api/register' && request.method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const username = String(body.username || '').trim();
+        const password = String(body.password || '');
+
+        if (!/^[a-zA-Z0-9åäöÅÄÖ_-]{2,20}$/.test(username)) {
+          return json({ error: 'Användarnamnet måste vara 2–20 tecken (bokstäver, siffror, _ eller -).' }, 400);
+        }
+        if (password.length < 3) {
+          return json({ error: 'Lösenordet måste vara minst 3 tecken.' }, 400);
+        }
+
+        const lower = username.toLowerCase();
+        const existing = await env.DB.prepare('SELECT username FROM players WHERE username_lower = ?')
+          .bind(lower)
+          .first();
+
+        if (existing) {
+          return json({ error: 'Användarnamnet är redan taget! Välj ett annat eller logga in.' }, 409);
+        }
+
+        const saltBytes = new Uint8Array(12);
+        crypto.getRandomValues(saltBytes);
+        const salt = toHex(saltBytes);
+        const passwordHash = await hashPassword(password, salt);
+        const now = new Date().toISOString();
+
+        // Allow importing current local progress if provided
+        const initBest = Math.max(0, Math.floor(Number(body.bestDistance) || 0));
+        const initCoins = Math.max(0, Math.floor(Number(body.coins) || 0));
+        const initMission = Math.max(0, Math.floor(Number(body.missionIndex) || 0));
+        const initLevels = JSON.stringify(body.levels || {});
+
+        await env.DB.prepare(
+          `INSERT INTO players (username, username_lower, password_hash, salt, best_distance, coins, mission_index, levels_json, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+          .bind(username, lower, passwordHash, salt, initBest, initCoins, initMission, initLevels, now)
+          .run();
+
+        const token = await signToken(username, secret);
+        return json({
+          token,
+          player: {
+            username,
+            bestDistance: initBest,
+            coins: initCoins,
+            missionIndex: initMission,
+            levels: body.levels || {},
+          },
+        });
+      }
+
+      // POST /api/login — verify username & password
+      if (path === '/api/login' && request.method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const username = String(body.username || '').trim();
+        const password = String(body.password || '');
+        const lower = username.toLowerCase();
+
+        const row = await env.DB.prepare('SELECT * FROM players WHERE username_lower = ?')
+          .bind(lower)
+          .first();
+
+        if (!row) {
+          return json({ error: 'Fel användarnamn eller lösenord.' }, 401);
+        }
+
+        const checkHash = await hashPassword(password, row.salt);
+        if (checkHash !== row.password_hash) {
+          return json({ error: 'Fel användarnamn eller lösenord.' }, 401);
+        }
+
+        const token = await signToken(row.username, secret);
+        return json({
+          token,
+          player: formatPlayer(row),
+        });
+      }
+
+      // POST /api/sync — save player's highscore, coins & upgrades
+      if (path === '/api/sync' && request.method === 'POST') {
+        const auth = request.headers.get('Authorization') || '';
+        const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+        const username = await verifyToken(token, secret);
+        if (!username) {
+          return json({ error: 'Ogiltig eller utgången session. Logga in igen.' }, 401);
+        }
+
+        const body = await request.json().catch(() => ({}));
+        const newBest = Math.max(0, Math.floor(Number(body.bestDistance) || 0));
+        const newCoins = Math.max(0, Math.floor(Number(body.coins) || 0));
+        const newMission = Math.max(0, Math.floor(Number(body.missionIndex) || 0));
+        const newLevels = JSON.stringify(body.levels || {});
+        const now = new Date().toISOString();
+
+        await env.DB.prepare(
+          `UPDATE players
+           SET best_distance = MAX(best_distance, ?),
+               coins = ?,
+               mission_index = ?,
+               levels_json = ?,
+               updated_at = ?
+           WHERE username_lower = ?`
+        )
+          .bind(newBest, newCoins, newMission, newLevels, now, username.toLowerCase())
+          .run();
+
+        const updated = await env.DB.prepare('SELECT * FROM players WHERE username_lower = ?')
+          .bind(username.toLowerCase())
+          .first();
+
+        return json({ player: updated ? formatPlayer(updated) : null });
+      }
+
+      return json({ ok: true, service: 'garn-och-skyar-api' });
+    } catch (err) {
+      console.error(JSON.stringify({ event: 'api_error', path, message: err?.message || String(err) }));
+      return json({ error: 'Serverfel vid databasanrop.' }, 500);
+    }
+  },
+};
