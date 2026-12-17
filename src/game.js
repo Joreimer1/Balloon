@@ -31,6 +31,7 @@ import {
   SharkHazard,
   DepthChargeHazard,
   RockPillar,
+  getCaveBounds,
 } from './submarine.js';
 import {
   getAuthSession,
@@ -719,7 +720,9 @@ class Game {
       if (b.y + 52 >= pad.y - 6 && Math.abs(b.x - pad.x) < pad.width * 0.55) {
         // Landed on dock -> hop into submarine!
         this.phase = 'underwater';
-        this.sub = new Submarine(this.cameraX + 170, this.height * 0.45);
+        const startSubX = this.cameraX + 170;
+        const startCave = getCaveBounds(startSubX, this.height, this.bossCount);
+        this.sub = new Submarine(startSubX, (startCave.ceilingY + startCave.floorY) / 2);
         this.subDistance = 0;
         this.subTarget = 200 + this.bossCount * 35;
         this.sharks = [];
@@ -1174,36 +1177,65 @@ class Game {
     const minX = this.cameraX + 60;
     const maxX = this.cameraX + this.width - 70;
     sub.x = Math.max(minX, Math.min(maxX, sub.x));
-    sub.y = Math.max(72, Math.min(this.height - 56, sub.y));
+
+    // Cave ceiling & floor collision!
+    const cave = getCaveBounds(sub.x, this.height, this.bossCount);
+    const subHalfH = 18;
+    if (sub.y - subHalfH <= cave.ceilingY) {
+      sub.y = cave.ceilingY + subHalfH + 2;
+      sub.vy = Math.max(60, Math.abs(sub.vy) * 0.5);
+      if (b.invulnTimer <= 0) {
+        b.hp = Math.max(0, b.hp - Math.round(16 * stats.damageMult));
+        b.invulnTimer = 0.7;
+        sfx.playHit();
+        this._setStatus('🪨 Skrapade i grottaket!');
+        this._spawnParticles(sub.x, cave.ceilingY + 4, '#9bbec2', 10, 95);
+      }
+    } else if (sub.y + subHalfH >= cave.floorY) {
+      sub.y = cave.floorY - subHalfH - 2;
+      sub.vy = -Math.max(60, Math.abs(sub.vy) * 0.5);
+      if (b.invulnTimer <= 0) {
+        b.hp = Math.max(0, b.hp - Math.round(16 * stats.damageMult));
+        b.invulnTimer = 0.7;
+        sfx.playHit();
+        this._setStatus('🪨 Skrapade i grottgolvet!');
+        this._spawnParticles(sub.x, cave.floorY - 4, '#9bbec2', 10, 95);
+      }
+    }
 
     if (Math.random() < 0.35) {
       this._spawnParticles(sub.x - 36, sub.y, 'rgba(210, 245, 255, 0.75)', 1, 25);
     }
 
-    // Spawn underwater hazards (Sharks, Depth Charges, Rocks)
+    // Spawn underwater hazards inside the cave corridor
     const spawnX = this.cameraX + this.width + 120;
+    const spawnCave = getCaveBounds(spawnX, this.height, this.bossCount);
+    const safeMinY = spawnCave.ceilingY + 34;
+    const safeMaxY = Math.max(safeMinY + 20, spawnCave.floorY - 34);
+
     if (spawnX >= this.nextSubHazardX) {
       const roll = Math.random();
-      if (roll < 0.38) {
-        const sy = 95 + Math.random() * (this.height - 190);
-        this.sharks.push(new SharkHazard(spawnX, sy, 155 + this.bossCount * 22));
-      } else if (roll < 0.68) {
-        const dx = this.cameraX + this.width * (0.45 + Math.random() * 0.55);
-        this.depthCharges.push(new DepthChargeHazard(dx, 35, 58 + this.bossCount * 8));
+      if (roll < 0.52) {
+        const sy = safeMinY + Math.random() * (safeMaxY - safeMinY);
+        this.sharks.push(new SharkHazard(spawnX, sy, 185 + this.bossCount * 24));
+      } else if (roll < 0.85) {
+        const dx = this.cameraX + this.width * (0.48 + Math.random() * 0.48);
+        const dcCave = getCaveBounds(dx, this.height, this.bossCount);
+        this.depthCharges.push(new DepthChargeHazard(dx, dcCave.ceilingY + 12, 68 + this.bossCount * 10));
       } else {
-        const fromTop = Math.random() < 0.45;
-        const rh = 110 + Math.random() * (this.height * 0.28);
-        this.rocks.push(new RockPillar(spawnX, 65 + Math.random() * 35, rh, fromTop, this.height));
+        const fromTop = Math.random() < 0.5;
+        const rh = fromTop ? spawnCave.ceilingY + 42 : this.height - spawnCave.floorY + 42;
+        this.rocks.push(new RockPillar(spawnX, 55, rh, fromTop, this.height));
       }
-      this.nextSubHazardX = spawnX + Math.max(120, 210 - this.bossCount * 15) + Math.random() * 110;
+      this.nextSubHazardX = spawnX + Math.max(105, 185 - this.bossCount * 15) + Math.random() * 90;
     }
 
     if (spawnX >= this.nextSubCoinX) {
-      const cy = 95 + Math.random() * (this.height - 200);
+      const cy = safeMinY + Math.random() * (safeMaxY - safeMinY);
       for (let i = 0; i < 4; i++) {
-        this.coins.push(new CoinPickup(spawnX + i * 36, cy + Math.sin(i) * 14));
+        this.coins.push(new CoinPickup(spawnX + i * 36, cy + Math.sin(i) * 10));
       }
-      this.nextSubCoinX = spawnX + 260 + Math.random() * 180;
+      this.nextSubCoinX = spawnX + 240 + Math.random() * 160;
     }
 
     // Update & collide sharks
@@ -1380,21 +1412,57 @@ class Game {
     }
     ctx.restore();
 
-    // Wavy water surface line at top
+    // Rocky cave ceiling & rocky cave floor
+    const step = 24;
     ctx.save();
+    // Ceiling rocks
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    for (let x = 0; x <= this.width; x += 24) {
-      ctx.lineTo(x, 38 + Math.sin(x * 0.025 + this.time * 3) * 6);
+    for (let sx = 0; sx <= this.width + step; sx += step) {
+      const wx = sx + this.cameraX;
+      ctx.lineTo(sx, getCaveBounds(wx, this.height, this.bossCount).ceilingY);
     }
     ctx.lineTo(this.width, 0);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(220, 246, 252, 0.35)';
+    ctx.fillStyle = '#263d42';
     ctx.fill();
-    ctx.restore();
+    if (this.feltPattern) {
+      ctx.fillStyle = this.feltPattern;
+      ctx.fill();
+    }
+    ctx.beginPath();
+    for (let sx = 0; sx <= this.width + step; sx += step) {
+      const wx = sx + this.cameraX;
+      const cy = getCaveBounds(wx, this.height, this.bossCount).ceilingY;
+      if (sx === 0) ctx.moveTo(sx, cy);
+      else ctx.lineTo(sx, cy);
+    }
+    drawStitchedStroke(ctx, 'rgba(170, 225, 215, 0.45)', 2.2, [7, 5]);
 
-    // Seabed & swaying felt kelp
-    this._drawParallaxHill(ctx, 0.7, this.height - 42, 16, 0.004, 8, 0.009, '#2a4a45', 'rgba(170, 225, 210, 0.35)');
+    // Floor rocks
+    ctx.beginPath();
+    ctx.moveTo(0, this.height);
+    for (let sx = 0; sx <= this.width + step; sx += step) {
+      const wx = sx + this.cameraX;
+      ctx.lineTo(sx, getCaveBounds(wx, this.height, this.bossCount).floorY);
+    }
+    ctx.lineTo(this.width, this.height);
+    ctx.closePath();
+    ctx.fillStyle = '#22363a';
+    ctx.fill();
+    if (this.feltPattern) {
+      ctx.fillStyle = this.feltPattern;
+      ctx.fill();
+    }
+    ctx.beginPath();
+    for (let sx = 0; sx <= this.width + step; sx += step) {
+      const wx = sx + this.cameraX;
+      const fy = getCaveBounds(wx, this.height, this.bossCount).floorY;
+      if (sx === 0) ctx.moveTo(sx, fy);
+      else ctx.lineTo(sx, fy);
+    }
+    drawStitchedStroke(ctx, 'rgba(170, 225, 215, 0.45)', 2.2, [7, 5]);
+    ctx.restore();
 
     ctx.save();
     ctx.translate(-this.cameraX, 0);
