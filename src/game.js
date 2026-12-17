@@ -40,6 +40,7 @@ import {
   registerAccount,
   loginAccount,
   notifyRunStart,
+  sendHeartbeat,
   syncProgress,
 } from './api.js';
 
@@ -357,6 +358,7 @@ class Game {
     this.nextHazardX = 640;
     this.nextFuelMeter = 115;
     this.nextCoinX = 380;
+    this.heartbeatTimer = 0;
     this.statusMessage = '';
     this.statusTimer = 0;
 
@@ -589,6 +591,13 @@ class Game {
     const b = this.balloon;
     const stats = b.stats;
     const ctrl = this.input.getAxes();
+
+    // Non-blocking background heartbeat every 8s to validate distance & coin progression
+    this.heartbeatTimer = (this.heartbeatTimer || 0) + dt;
+    if (this.heartbeatTimer >= 8.0) {
+      this.heartbeatTimer = 0;
+      sendHeartbeat(this.distanceMeters, this.runCoins);
+    }
 
     // Update gamepad badge
     const padBadge = document.getElementById('gamepad-badge');

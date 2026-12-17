@@ -78,6 +78,26 @@ export async function notifyRunStart() {
   }
 }
 
+export async function sendHeartbeat(distance, coins) {
+  const session = getAuthSession();
+  if (!session) return;
+  try {
+    await fetch(`${API_BASE}/api/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({
+        distance: Math.floor(distance),
+        coins: Math.floor(coins),
+      }),
+    });
+  } catch {
+    // Ignore network errors
+  }
+}
+
 export async function syncProgress(save, endRun = false) {
   const session = getAuthSession();
   if (!session) return null;

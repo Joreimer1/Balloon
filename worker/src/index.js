@@ -187,7 +187,7 @@ export default {
         });
       }
 
-      // POST /api/start-run — record run start timestamp for anti-cheat sanity check
+      // POST /api/start-run — record run start & reset heartbeat counters
       if (path === '/api/start-run' && request.method === 'POST') {
         const auth = request.headers.get('Authorization') || '';
         const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
@@ -196,8 +196,47 @@ export default {
           return json({ error: 'Ogiltig eller utgången session.' }, 401);
         }
         const now = new Date().toISOString();
-        await env.DB.prepare('UPDATE players SET run_started_at = ? WHERE username_lower = ?')
-          .bind(now, username.toLowerCase())
+        await env.DB.prepare(
+          'UPDATE players SET run_started_at = ?, hb_distance = 0, hb_coins = 0, hb_at = ? WHERE username_lower = ?'
+        )
+          .bind(now, now, username.toLowerCase())
+          .run();
+        return json({ ok: true });
+      }
+
+      // POST /api/heartbeat — background check every ~8s during flight
+      if (path === '/api/heartbeat' && request.method === 'POST') {
+        const auth = request.headers.get('Authorization') || '';
+        const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+        const username = await verifyToken(token, secret);
+        if (!username) {
+          return json({ error: 'Ogiltig eller utgången session.' }, 401);
+        }
+        const body = await request.json().catch(() => ({}));
+        const dist = Math.max(0, Math.floor(Number(body.distance) || 0));
+        const runCoins = Math.max(0, Math.floor(Number(body.coins) || 0));
+
+        const existing = await env.DB.prepare('SELECT * FROM players WHERE username_lower = ?')
+          .bind(username.toLowerCase())
+          .first();
+        if (!existing || !existing.run_started_at) {
+          return json({ error: 'Ingen aktiv runda.' }, 400);
+        }
+
+        const hbMs = existing.hb_at ? Date.parse(existing.hb_at) : Date.parse(existing.run_started_at);
+        const dtSec = Math.max(0, (Date.now() - hbMs) / 1000);
+        const effectiveDt = Math.min(20, dtSec);
+
+        if (dist < existing.hb_distance || dist - existing.hb_distance > effectiveDt * 42 + 45) {
+          return json({ error: 'Misstänkt sträckeökning.' }, 400);
+        }
+        if (runCoins < existing.hb_coins || runCoins - existing.hb_coins > effectiveDt * 20 + 220) {
+          return json({ error: 'Misstänkt myntökning.' }, 400);
+        }
+
+        const now = new Date().toISOString();
+        await env.DB.prepare('UPDATE players SET hb_distance = ?, hb_coins = ?, hb_at = ? WHERE username_lower = ?')
+          .bind(dist, runCoins, now, username.toLowerCase())
           .run();
         return json({ ok: true });
       }
@@ -227,14 +266,24 @@ export default {
         }
 
         let validatedBest = existing.best_distance;
+        const hbMs = existing.hb_at ? Date.parse(existing.hb_at) : (existing.run_started_at ? Date.parse(existing.run_started_at) : 0);
+        const sinceHbSec = hbMs ? Math.min(20, Math.max(0, (Date.now() - hbMs) / 1000)) : 0;
+
         if (newBest > existing.best_distance) {
-          const startedMs = existing.run_started_at ? Date.parse(existing.run_started_at) : 0;
-          const elapsedSec = startedMs ? Math.max(0, (Date.now() - startedMs) / 1000) : 0;
-          const maxAllowedDist = Math.floor(elapsedSec * 42 + 30);
-          if (!startedMs || newBest > maxAllowedDist) {
-            return json({ error: 'Ogiltig sträcka i förhållande till flygtid.' }, 400);
+          const maxAllowedDist = (existing.hb_distance || 0) + Math.floor(sinceHbSec * 42 + 45);
+          if (!existing.run_started_at || newBest > maxAllowedDist) {
+            return json({ error: 'Ogiltig sträcka i förhållande till senaste kontroll.' }, 400);
           }
           validatedBest = newBest;
+        }
+
+        // Prevent arbitrary coin injection (coins only increase at endRun, bounded by run + distance bonus)
+        let validatedCoins = newCoins;
+        if (newCoins > existing.coins) {
+          const maxGain = clearRun ? (existing.hb_coins || 0) + Math.floor(newBest / 20) + 260 : 0;
+          if (newCoins - existing.coins > maxGain) {
+            validatedCoins = existing.coins + maxGain;
+          }
         }
 
         await env.DB.prepare(
@@ -247,7 +296,7 @@ export default {
                updated_at = ?
            WHERE username_lower = ?`
         )
-          .bind(validatedBest, newCoins, newMission, newLevels, clearRun ? 1 : 0, now, username.toLowerCase())
+          .bind(validatedBest, validatedCoins, newMission, newLevels, clearRun ? 1 : 0, now, username.toLowerCase())
           .run();
 
         const updated = await env.DB.prepare('SELECT * FROM players WHERE username_lower = ?')

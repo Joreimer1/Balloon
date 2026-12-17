@@ -8,6 +8,9 @@ CREATE TABLE IF NOT EXISTS players (
   mission_index INTEGER NOT NULL DEFAULT 0,
   levels_json TEXT NOT NULL DEFAULT '{}',
   run_started_at TEXT,
+  hb_distance INTEGER NOT NULL DEFAULT 0,
+  hb_coins INTEGER NOT NULL DEFAULT 0,
+  hb_at TEXT,
   updated_at TEXT NOT NULL
 );
 
