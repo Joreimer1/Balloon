@@ -65,7 +65,20 @@ export async function loginAccount(username, password) {
   return data.player;
 }
 
-export async function syncProgress(save) {
+export async function notifyRunStart() {
+  const session = getAuthSession();
+  if (!session) return;
+  try {
+    await fetch(`${API_BASE}/api/start-run`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+  } catch {
+    // Ignore network errors
+  }
+}
+
+export async function syncProgress(save, endRun = false) {
   const session = getAuthSession();
   if (!session) return null;
 
@@ -80,6 +93,7 @@ export async function syncProgress(save) {
       coins: save.coins || 0,
       missionIndex: save.missionIndex || 0,
       levels: save.levels || {},
+      endRun,
     }),
   });
   if (res.status === 401) {

@@ -85,7 +85,10 @@ export default {
 
     const url = new URL(request.url);
     const path = url.pathname;
-    const secret = env.AUTH_SECRET || 'garn-och-skyar-jul-2026';
+    const secret = env.AUTH_SECRET;
+    if (!secret) {
+      return json({ error: 'Serverkonfiguration saknas (AUTH_SECRET).' }, 500);
+    }
 
     try {
       // GET /api/leaderboard — public Top 15 scores for the start page
@@ -184,6 +187,21 @@ export default {
         });
       }
 
+      // POST /api/start-run — record run start timestamp for anti-cheat sanity check
+      if (path === '/api/start-run' && request.method === 'POST') {
+        const auth = request.headers.get('Authorization') || '';
+        const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+        const username = await verifyToken(token, secret);
+        if (!username) {
+          return json({ error: 'Ogiltig eller utgången session.' }, 401);
+        }
+        const now = new Date().toISOString();
+        await env.DB.prepare('UPDATE players SET run_started_at = ? WHERE username_lower = ?')
+          .bind(now, username.toLowerCase())
+          .run();
+        return json({ ok: true });
+      }
+
       // POST /api/sync — save player's highscore, coins & upgrades
       if (path === '/api/sync' && request.method === 'POST') {
         const auth = request.headers.get('Authorization') || '';
@@ -198,18 +216,38 @@ export default {
         const newCoins = Math.max(0, Math.floor(Number(body.coins) || 0));
         const newMission = Math.max(0, Math.floor(Number(body.missionIndex) || 0));
         const newLevels = JSON.stringify(body.levels || {});
+        const clearRun = Boolean(body.endRun);
         const now = new Date().toISOString();
+
+        const existing = await env.DB.prepare('SELECT * FROM players WHERE username_lower = ?')
+          .bind(username.toLowerCase())
+          .first();
+        if (!existing) {
+          return json({ error: 'Spelaren hittades inte.' }, 404);
+        }
+
+        let validatedBest = existing.best_distance;
+        if (newBest > existing.best_distance) {
+          const startedMs = existing.run_started_at ? Date.parse(existing.run_started_at) : 0;
+          const elapsedSec = startedMs ? Math.max(0, (Date.now() - startedMs) / 1000) : 0;
+          const maxAllowedDist = Math.floor(elapsedSec * 42 + 30);
+          if (!startedMs || newBest > maxAllowedDist) {
+            return json({ error: 'Ogiltig sträcka i förhållande till flygtid.' }, 400);
+          }
+          validatedBest = newBest;
+        }
 
         await env.DB.prepare(
           `UPDATE players
-           SET best_distance = MAX(best_distance, ?),
+           SET best_distance = ?,
                coins = ?,
                mission_index = ?,
                levels_json = ?,
+               run_started_at = CASE WHEN ? = 1 THEN NULL ELSE run_started_at END,
                updated_at = ?
            WHERE username_lower = ?`
         )
-          .bind(newBest, newCoins, newMission, newLevels, now, username.toLowerCase())
+          .bind(validatedBest, newCoins, newMission, newLevels, clearRun ? 1 : 0, now, username.toLowerCase())
           .run();
 
         const updated = await env.DB.prepare('SELECT * FROM players WHERE username_lower = ?')

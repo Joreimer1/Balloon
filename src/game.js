@@ -39,6 +39,7 @@ import {
   fetchLeaderboard,
   registerAccount,
   loginAccount,
+  notifyRunStart,
   syncProgress,
 } from './api.js';
 
@@ -366,6 +367,7 @@ class Game {
     document.getElementById('hud').classList.remove('hidden');
 
     this.state = 'playing';
+    notifyRunStart();
   }
 
   openShop() {
@@ -434,7 +436,7 @@ class Game {
       this.save.bestDistance = dist;
     }
     persistSave(this.save);
-    syncProgress(this.save).then(() => this._loadLeaderboard());
+    syncProgress(this.save, true).then(() => this._loadLeaderboard());
 
     document.getElementById('gameover-reason').textContent = reasonText;
     document.getElementById('gameover-title').textContent =

@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS players (
   coins INTEGER NOT NULL DEFAULT 0,
   mission_index INTEGER NOT NULL DEFAULT 0,
   levels_json TEXT NOT NULL DEFAULT '{}',
+  run_started_at TEXT,
   updated_at TEXT NOT NULL
 );
 
