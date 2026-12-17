@@ -52,6 +52,33 @@ export function createFeltPattern(ctx) {
   return ctx.createPattern(off, 'repeat');
 }
 
+export function createFeltDataUrl() {
+  const size = 128;
+  const off = document.createElement('canvas');
+  off.width = size;
+  off.height = size;
+  const octx = off.getContext('2d');
+  const img = octx.createImageData(size, size);
+  const d = img.data;
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < d.length; i += 4) {
+    const v = rand();
+    if (v > 0.65) {
+      d[i] = 255; d[i + 1] = 248; d[i + 2] = 235; d[i + 3] = 13;
+    } else if (v < 0.3) {
+      d[i] = 45; d[i + 1] = 35; d[i + 2] = 28; d[i + 3] = 13;
+    } else {
+      d[i + 3] = 0;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  return off.toDataURL();
+}
+
 export function createKnitPattern(ctx) {
   const w = 16;
   const h = 14;

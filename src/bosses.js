@@ -445,10 +445,298 @@ export class SpikyKingBoss extends BaseBoss {
   }
 }
 
+// Boss 4: Paper Dragon — undulating multi-segment felt dragon sweeping in figure-8s
+export class PaperDragonBoss extends BaseBoss {
+  constructor(x, y) {
+    super(x, y, 1, 'Pappersdraken', 7);
+    this.radius = 44;
+    this.t = 0;
+    this.segments = Array.from({ length: 6 }, (_, i) => ({ x: x + (i + 1) * 34, y }));
+    this.fireTimer = 2.0;
+  }
+
+  update(dt, time, arenaLeft, arenaRight, groundY, playerX, playerY, spawnProjectile) {
+    if (this.hurtTimer > 0) this.hurtTimer = Math.max(0, this.hurtTimer - dt);
+    const midX = (arenaLeft + arenaRight) / 2;
+    const spanX = (arenaRight - arenaLeft) * 0.36;
+    const midY = Math.min(groundY - 140, 230);
+
+    if (!this.entered) {
+      const targetX = arenaRight - 140;
+      this.x += (targetX - this.x) * Math.min(1, dt * 3);
+      if (Math.abs(this.x - targetX) < 16) this.entered = true;
+    } else {
+      this.t += dt * 1.15;
+      const desiredX = midX + Math.cos(this.t) * spanX;
+      const desiredY = Math.max(84, Math.min(groundY - 100, midY + Math.sin(this.t * 2) * 115));
+      this.x += (desiredX - this.x) * Math.min(1, dt * 3.2) + this.vx * dt;
+      this.y += (desiredY - this.y) * Math.min(1, dt * 3.2) + this.vy * dt;
+      this.vx *= Math.pow(0.86, dt * 6);
+      this.vy *= Math.pow(0.86, dt * 6);
+
+      this.fireTimer -= dt;
+      if (this.fireTimer <= 0) {
+        this.fireTimer = 2.2;
+        if (spawnProjectile) {
+          spawnProjectile(this.x - 24, this.y, -230, (playerY - this.y) * 0.4);
+        }
+      }
+    }
+
+    // Trailing dragon body segments follow head smoothly
+    let prevX = this.x;
+    let prevY = this.y;
+    for (const seg of this.segments) {
+      const dx = seg.x - prevX;
+      const dy = seg.y - prevY;
+      const d = Math.hypot(dx, dy) || 1;
+      const gap = 30;
+      seg.x = prevX + (dx / d) * gap;
+      seg.y = prevY + (dy / d) * gap;
+      prevX = seg.x;
+      prevY = seg.y;
+    }
+  }
+
+  draw(ctx, time) {
+    ctx.save();
+    if (this.hurtTimer > 0 && Math.floor(this.hurtTimer * 20) % 2 === 0) ctx.globalAlpha = 0.6;
+
+    // Draw tail segments back-to-front
+    for (let i = this.segments.length - 1; i >= 0; i--) {
+      const seg = this.segments[i];
+      const r = 24 - i * 2.2;
+      ctx.beginPath();
+      ctx.arc(seg.x, seg.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = i % 2 === 0 ? '#4d8b6b' : '#eab344';
+      ctx.fill();
+      ctx.strokeStyle = '#244032';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      drawStitchedStroke(ctx, 'rgba(255, 246, 224, 0.55)', 1.6, [4, 4]);
+    }
+
+    // Dragon head
+    ctx.translate(this.x, this.y);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 34, 24, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#3c7a5c';
+    ctx.fill();
+    ctx.strokeStyle = '#1f3d2e';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Golden horns
+    ctx.fillStyle = '#eab344';
+    ctx.beginPath();
+    ctx.moveTo(4, -20); ctx.lineTo(18, -38); ctx.lineTo(18, -16); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+
+    // Fierce eye & whisker
+    ctx.fillStyle = '#ffe57f';
+    ctx.beginPath();
+    ctx.arc(-12, -5, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+// Boss 5: Ice Zeppelin — armored frost airship with top propeller & icicle drops
+export class IceZeppelinBoss extends BaseBoss {
+  constructor(x, y) {
+    super(x, y, 1, 'Isbjörns-Zeppelinaren', 8);
+    this.radius = 56;
+    this.dropTimer = 1.6;
+    this.dir = -1;
+  }
+
+  update(dt, time, arenaLeft, arenaRight, groundY, playerX, playerY, spawnProjectile) {
+    if (this.hurtTimer > 0) this.hurtTimer = Math.max(0, this.hurtTimer - dt);
+    if (!this.entered) {
+      const targetX = arenaRight - 160;
+      this.x += (targetX - this.x) * Math.min(1, dt * 2.8);
+      if (Math.abs(this.x - targetX) < 14) this.entered = true;
+      return;
+    }
+
+    this.x += (this.dir * 135 + this.vx) * dt;
+    this.vx *= Math.pow(0.86, dt * 6);
+    if (this.x < arenaLeft + 110) { this.x = arenaLeft + 110; this.dir = 1; }
+    if (this.x > arenaRight - 110) { this.x = arenaRight - 110; this.dir = -1; }
+
+    const targetY = playerY < 150 ? 95 : 165 + Math.sin(time * 1.4) * 55;
+    this.y += (targetY - this.y) * Math.min(1, dt * 2.2) + this.vy * dt;
+    this.vy *= Math.pow(0.85, dt * 6);
+    this.y = Math.max(82, Math.min(groundY - 140, this.y));
+
+    this.dropTimer -= dt;
+    if (this.dropTimer <= 0) {
+      this.dropTimer = 1.75;
+      if (spawnProjectile) {
+        spawnProjectile(this.x - 20, this.y + 30, -180, 120);
+        spawnProjectile(this.x + 20, this.y + 30, -250, 40);
+      }
+    }
+  }
+
+  draw(ctx, time) {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    if (this.hurtTimer > 0 && Math.floor(this.hurtTimer * 20) % 2 === 0) ctx.globalAlpha = 0.6;
+
+    // Top spinning propeller (stomp target!)
+    const blade = Math.sin(time * 26) * 24;
+    ctx.strokeStyle = '#d95d47';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-blade, -40);
+    ctx.lineTo(blade, -40);
+    ctx.moveTo(0, -40);
+    ctx.lineTo(0, -28);
+    ctx.stroke();
+
+    // Frosty stitched zeppelin hull
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 62, 30, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#9ec6db';
+    ctx.fill();
+    ctx.strokeStyle = '#334e5e';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Horizontal white snow stripe
+    ctx.beginPath();
+    ctx.moveTo(-54, 0);
+    ctx.lineTo(54, 0);
+    drawStitchedStroke(ctx, '#f2f9fc', 3, [8, 5]);
+
+    // Gondola underneath
+    ctx.fillStyle = '#5a4332';
+    ctx.beginPath();
+    ctx.roundRect(-20, 28, 40, 14, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// Boss 6: Night Owl — swoops between corners and emits expanding chalk sound-wave rings
+export class NightOwlBoss extends BaseBoss {
+  constructor(x, y) {
+    super(x, y, 1, 'Nattugglan', 9);
+    this.radius = 50;
+    this.ringTimer = 2.0;
+    this.rings = [];
+    this.swoopTimer = 2.2;
+    this.targetX = x;
+    this.targetY = y;
+  }
+
+  update(dt, time, arenaLeft, arenaRight, groundY, playerX, playerY) {
+    if (this.hurtTimer > 0) this.hurtTimer = Math.max(0, this.hurtTimer - dt);
+    if (!this.entered) {
+      const entryX = arenaRight - 150;
+      this.x += (entryX - this.x) * Math.min(1, dt * 3);
+      if (Math.abs(this.x - entryX) < 14) {
+        this.entered = true;
+        this.targetX = entryX;
+        this.targetY = 160;
+      }
+      return;
+    }
+
+    this.swoopTimer -= dt;
+    if (this.swoopTimer <= 0) {
+      this.swoopTimer = 2.1;
+      this.targetX = arenaLeft + 120 + Math.random() * (arenaRight - arenaLeft - 240);
+      this.targetY = Math.max(80, Math.min(groundY - 110, playerY + (Math.random() - 0.5) * 90));
+    }
+
+    this.x += (this.targetX - this.x) * Math.min(1, dt * 2.4) + this.vx * dt;
+    this.y += (this.targetY - this.y) * Math.min(1, dt * 2.4) + this.vy * dt;
+    this.vx *= Math.pow(0.85, dt * 6);
+    this.vy *= Math.pow(0.85, dt * 6);
+
+    this.ringTimer -= dt;
+    if (this.ringTimer <= 0) {
+      this.ringTimer = 2.3;
+      this.rings.push({ x: this.x, y: this.y, r: 28, hit: false });
+    }
+
+    for (const ring of this.rings) {
+      ring.r += 175 * dt;
+    }
+    this.rings = this.rings.filter((r) => r.r < 420);
+  }
+
+  draw(ctx, time) {
+    ctx.save();
+
+    // Expanding chalk sound-wave rings
+    for (const ring of this.rings) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - ring.r / 420);
+      ctx.strokeStyle = '#ffe588';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([10, 7]);
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.translate(this.x, this.y);
+    if (this.hurtTimer > 0 && Math.floor(this.hurtTimer * 20) % 2 === 0) ctx.globalAlpha = 0.6;
+    const flap = Math.sin(time * 10) * 16;
+
+    // Owl wings
+    ctx.fillStyle = '#5a4269';
+    ctx.strokeStyle = '#2a1d33';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(-36, flap * 0.4, 24, 14, -0.3, 0, Math.PI * 2);
+    ctx.ellipse(36, flap * 0.4, 24, 14, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Owl body
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 36, 40, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#6c517d';
+    ctx.fill();
+    ctx.stroke();
+    drawStitchedStroke(ctx, 'rgba(248, 232, 190, 0.5)', 2, [5, 4]);
+
+    // Glowing lantern eyes
+    ctx.fillStyle = '#ffe57f';
+    ctx.beginPath();
+    ctx.arc(-13, -10, 10, 0, Math.PI * 2);
+    ctx.arc(13, -10, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1f1916';
+    ctx.beginPath();
+    ctx.arc(-13, -10, 4, 0, Math.PI * 2);
+    ctx.arc(13, -10, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Beak
+    ctx.fillStyle = '#e59226';
+    ctx.beginPath();
+    ctx.moveTo(-6, -2); ctx.lineTo(6, -2); ctx.lineTo(0, 10); ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+export const TOTAL_UNIQUE_BOSSES = 6;
+
 export function createBossForCount(bossCount, x, y) {
-  const typeIdx = bossCount % 3;
-  const tier = Math.floor(bossCount / 3) + 1;
-  if (typeIdx === 0) return new GiantBirdBoss(x, y, tier);
-  if (typeIdx === 1) return new StormGolemBoss(x, y, tier);
-  return new SpikyKingBoss(x, y, tier);
+  if (bossCount === 0) return new GiantBirdBoss(x, y, 1);
+  if (bossCount === 1) return new StormGolemBoss(x, y, 1);
+  if (bossCount === 2) return new SpikyKingBoss(x, y, 1);
+  if (bossCount === 3) return new PaperDragonBoss(x, y);
+  if (bossCount === 4) return new IceZeppelinBoss(x, y);
+  if (bossCount === 5) return new NightOwlBoss(x, y);
+  return null; // All 6 unique bosses defeated -> Master Mode!
 }

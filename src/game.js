@@ -1,7 +1,7 @@
-import { InputManager } from './input.js?v=3';
-import { sfx } from './audio.js?v=3';
-import { createFeltPattern, createKnitPattern, drawStitchedStroke } from './textures.js?v=3';
-import { getBiomeState } from './biomes.js?v=3';
+import { InputManager } from './input.js?v=4';
+import { sfx } from './audio.js?v=4';
+import { createFeltPattern, createFeltDataUrl, createKnitPattern, drawStitchedStroke } from './textures.js?v=4';
+import { getBiomeState } from './biomes.js?v=4';
 import {
   UPGRADE_DEFS,
   loadSave,
@@ -9,13 +9,15 @@ import {
   getUpgradeCost,
   computeStats,
   getCurrentMission,
-} from './upgrades.js?v=3';
+} from './upgrades.js?v=4';
 import {
   Balloon,
   BirdHazard,
   WeatherZone,
   FuelPickup,
   CoinPickup,
+  SuperCoinPickup,
+  PatchPickup,
   ThistleHazard,
   LightningCloud,
   WindGust,
@@ -25,15 +27,17 @@ import {
   IcicleDrop,
   WebTrap,
   drawYorkie,
-} from './entities.js?v=3';
-import { createBossForCount } from './bosses.js?v=3';
+} from './entities.js?v=4';
+import { createBossForCount, TOTAL_UNIQUE_BOSSES } from './bosses.js?v=4';
 import {
   Submarine,
   SharkHazard,
   DepthChargeHazard,
   RockPillar,
+  JellyfishHazard,
   getCaveBounds,
-} from './submarine.js?v=3';
+  getUnderwaterZone,
+} from './submarine.js?v=4';
 import {
   getAuthSession,
   setAuthSession,
@@ -43,7 +47,7 @@ import {
   notifyRunStart,
   sendHeartbeat,
   syncProgress,
-} from './api.js?v=3';
+} from './api.js?v=4';
 
 const PIXELS_PER_METER = 18;
 
@@ -59,6 +63,11 @@ class Game {
 
     this.feltPattern = createFeltPattern(this.ctx);
     this.knitPattern = createKnitPattern(this.ctx);
+    const feltOverlay = document.getElementById('felt-overlay');
+    if (feltOverlay) {
+      feltOverlay.style.backgroundImage = `url(${createFeltDataUrl()})`;
+    }
+    this.leaderboardRows = [];
 
     this.width = window.innerWidth;
     this.height = window.innerHeight;
@@ -78,6 +87,13 @@ class Game {
     this.windGusts = [];
     this.fuels = [];
     this.coins = [];
+    this.superCoins = [];
+    this.patches = [];
+    this.jellyfish = [];
+    this.sonarRings = [];
+    this.sonarCooldown = 0;
+    this.masterMode = false;
+    this.nextMiniEventMeter = 230;
     this.particles = [];
     this.floatingTexts = [];
     this.bgClouds = [];
@@ -242,6 +258,7 @@ class Game {
     if (!list) return;
     try {
       const rows = await fetchLeaderboard();
+      this.leaderboardRows = rows;
       const session = getAuthSession();
       const me = session?.username?.toLowerCase();
 
@@ -256,8 +273,9 @@ class Game {
         const isMe = me && r.username.toLowerCase() === me;
         li.className = `lb-row${isMe ? ' me' : ''}`;
         const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
+        const badge = r.bestDistance >= 1000 ? ' 🎅' : r.bestDistance >= 500 ? ' 👑' : '';
         const left = document.createElement('span');
-        left.textContent = `${medal} ${r.username}`;
+        left.textContent = `${medal} ${r.username}${badge}`;
         const right = document.createElement('strong');
         right.textContent = `${r.bestDistance} m`;
         li.appendChild(left);
@@ -270,6 +288,7 @@ class Game {
   }
 
   returnToMenu() {
+    sfx.setBurner(false);
     this.state = 'start';
     this.phase = 'flight';
     this.activeBoss = null;
@@ -323,6 +342,10 @@ class Game {
     const stats = computeStats(this.save);
     this.balloon = new Balloon(180, this._getGroundY(180) - 56, stats);
     this.balloon.hasPilot = false;
+    this.balloon.hat =
+      this.save.bestDistance >= 750 ? 'santa' : this.save.bestDistance >= 300 ? 'goggles' : 'bow';
+    const totalLvls = Object.values(this.save.levels || {}).reduce((a, v) => a + (Number(v) || 0), 0);
+    this.balloon.upgradeTier = Math.floor(totalLvls / 4);
     this.cameraX = 0;
     this.distanceMeters = 0;
     this.runCoins = 0;
@@ -357,6 +380,13 @@ class Game {
     this.windGusts = [];
     this.fuels = [];
     this.coins = [];
+    this.superCoins = [];
+    this.patches = [];
+    this.jellyfish = [];
+    this.sonarRings = [];
+    this.sonarCooldown = 0;
+    this.masterMode = false;
+    this.nextMiniEventMeter = 230;
     this.particles = [];
     this.floatingTexts = [];
     this.slowTimer = 0;
@@ -430,6 +460,7 @@ class Game {
   }
 
   _endRun(reasonText) {
+    sfx.setBurner(false);
     this.state = 'gameover';
     document.getElementById('hud').classList.add('hidden');
     document.getElementById('status-banner').classList.add('hidden');
@@ -445,6 +476,29 @@ class Game {
     }
     persistSave(this.save);
     syncProgress(this.save, true).then(() => this._loadLeaderboard());
+
+    // Rival-pep banner comparing against live family leaderboard!
+    const rivalEl = document.getElementById('rival-banner');
+    if (rivalEl && this.leaderboardRows.length > 0) {
+      const session = getAuthSession();
+      const meLower = session?.username?.toLowerCase() || '';
+      const myBest = Math.max(dist, this.save.bestDistance);
+      const ahead = this.leaderboardRows
+        .filter((r) => r.username.toLowerCase() !== meLower && r.bestDistance > myBest)
+        .sort((a, b) => a.bestDistance - b.bestDistance);
+
+      if (ahead.length > 0) {
+        const nextRival = ahead[0];
+        const diffM = nextRival.bestDistance - myBest;
+        rivalEl.textContent = `🔥 Bara ${diffM} m kvar för att slå ${nextRival.username} (${nextRival.bestDistance} m)!`;
+        rivalEl.classList.remove('hidden');
+      } else {
+        rivalEl.textContent = '🏆 Du har bästa rekordet i familjeligan!';
+        rivalEl.classList.remove('hidden');
+      }
+    } else if (rivalEl) {
+      rivalEl.classList.add('hidden');
+    }
 
     document.getElementById('gameover-reason').textContent = reasonText;
     document.getElementById('gameover-title').textContent =
@@ -591,6 +645,34 @@ class Game {
       const minGap = 245 - diff * 130;
       this.nextHazardX = spawnRightX + minGap + Math.random() * (145 - diff * 50);
     }
+
+    // 4. Risk/Reward Mini-Events every ~250m (Coin Rain, Wind Tunnel, or V-Flock + Super Button!)
+    if (this.distanceMeters >= this.nextMiniEventMeter) {
+      this.nextMiniEventMeter = this.distanceMeters + 245 + Math.random() * 85;
+      const ev = Math.floor(Math.random() * 3);
+      if (ev === 0) {
+        this._setStatus('✨ MYNTREGN! Plocka så många du hinner!');
+        for (let i = 0; i < 9; i++) {
+          this.coins.push(new CoinPickup(spawnRightX + i * 34, 90 + ((i * 53) % (this.height - 230))));
+        }
+        this.superCoins.push(new SuperCoinPickup(spawnRightX + 150, 95));
+      } else if (ev === 1) {
+        this._setStatus('🍃 VINDTUNNEL! Medvind & bonusknappar!');
+        const wy = 140 + Math.random() * (this.height - 300);
+        this.windGusts.push(new WindGust(spawnRightX + 120, wy, 290, 120, 1));
+        this.superCoins.push(new SuperCoinPickup(spawnRightX + 120, wy));
+      } else {
+        this._setStatus('🐦 FÅGELFLOCK! Guldknapp & laglapp högt upp!');
+        const baseY = 170 + Math.random() * (this.height - 340);
+        for (let i = 0; i < 3; i++) {
+          this.birds.push(new BirdHazard(spawnRightX + i * 48, baseY + (i - 1) * 34, 165, 10));
+        }
+        this.superCoins.push(new SuperCoinPickup(spawnRightX + 60, 88));
+        if (this.balloon && this.balloon.hp < this.balloon.stats.maxHp * 0.85) {
+          this.patches.push(new PatchPickup(spawnRightX + 140, 105));
+        }
+      }
+    }
   }
 
   _updatePlaying(dt, nowMs) {
@@ -605,17 +687,20 @@ class Game {
       sendHeartbeat(this.distanceMeters, this.runCoins);
     }
 
-    // Update gamepad badge
-    const padBadge = document.getElementById('gamepad-badge');
-    const padStatus = document.getElementById('gamepad-status');
-    if (this.input.gamepadConnected) {
-      padBadge.classList.add('connected');
-      padBadge.classList.remove('muted');
-      padStatus.textContent = 'Joystick ansluten';
-    } else {
-      padBadge.classList.remove('connected');
-      padBadge.classList.add('muted');
-      padStatus.textContent = 'Tangentbord';
+    // Update gamepad badge (cached)
+    if (this._hudCache.padConn !== this.input.gamepadConnected) {
+      const padBadge = document.getElementById('gamepad-badge');
+      const padStatus = document.getElementById('gamepad-status');
+      if (this.input.gamepadConnected) {
+        padBadge.classList.add('connected');
+        padBadge.classList.remove('muted');
+        padStatus.textContent = 'Joystick ansluten';
+      } else {
+        padBadge.classList.remove('connected');
+        padBadge.classList.add('muted');
+        padStatus.textContent = 'Tangentbord';
+      }
+      this._hudCache.padConn = this.input.gamepadConnected;
     }
 
     if (this.phase === 'intro') {
@@ -623,10 +708,12 @@ class Game {
       return;
     }
     if (this.phase === 'underwater') {
+      sfx.setBurner(false);
       this._updateUnderwater(dt, ctrl);
       return;
     }
     if (this.phase === 'launch') {
+      sfx.setBurner(false);
       this._updateLaunch(dt);
       return;
     }
@@ -637,24 +724,33 @@ class Game {
 
     // Lock camera scrolling during boss fights and landing!
     if (this.activeBoss) {
-      // Emergency fuel drop during boss fights so you don't run dry
+      // Tighter emergency fuel drop during boss fights: only below 30% fuel, every 14s, restores +25%
       this.bossFuelTimer += dt;
-      if (this.bossFuelTimer >= 8.5 && b.fuel < stats.maxFuel * 0.72) {
+      if (this.bossFuelTimer >= 14.0 && b.fuel < stats.maxFuel * 0.30) {
         this.bossFuelTimer = 0;
         const fx = this.cameraX + 120 + Math.random() * (this.width - 240);
-        this.fuels.push(new FuelPickup(fx, 110 + Math.random() * (this.height * 0.4)));
+        const drop = new FuelPickup(fx, 110 + Math.random() * (this.height * 0.4));
+        drop.isBossDrop = true;
+        this.fuels.push(drop);
       }
-    } else if (this.phase === 'flight' && this.distanceMeters >= this.nextBossMeter) {
-      // Trigger new Boss encounter!
-      this.activeBoss = createBossForCount(
+    } else if (this.phase === 'flight' && !this.masterMode && this.distanceMeters >= this.nextBossMeter) {
+      // Trigger next unique Boss encounter (6 unique bosses, never repeating!)
+      const nextBoss = createBossForCount(
         this.bossCount,
         this.cameraX + this.width + 110,
         this.height * 0.35
       );
-      this.bossFuelTimer = 0;
-      document.getElementById('boss-name').textContent = `👾 ${this.activeBoss.name}`;
-      document.getElementById('boss-hud').classList.remove('hidden');
-      this._setStatus(`⚠️ BOSS: ${this.activeBoss.name}!`);
+      if (nextBoss) {
+        this.activeBoss = nextBoss;
+        this.bossFuelTimer = 0;
+        document.getElementById('boss-name').textContent = `👾 ${this.activeBoss.name}`;
+        document.getElementById('boss-hud').classList.remove('hidden');
+        this._setStatus(`⚠️ BOSS: ${this.activeBoss.name}!`);
+      } else {
+        this.masterMode = true;
+        this._setStatus('👑 MÄSTARLÄGE! Alla 6 bossar besegrade — 2x garnmynt!');
+        this.floatingTexts.push(new FloatingText(b.x, b.y - 60, '👑 MÄSTARLÄGE (2x 🧶)', '#ffe88a'));
+      }
     }
 
     const scrollSpeed = (this.activeBoss || this.phase === 'landing') ? 0 : stats.baseSpeed;
@@ -673,10 +769,10 @@ class Game {
     let ay = gravity;
 
     b.burnerActive = ctrl.burner && b.fuel > 0;
+    sfx.setBurner(b.burnerActive);
     if (b.burnerActive) {
       ay -= stats.burnerPower * Math.max(0.55, Math.abs(ctrl.y));
       b.fuel = Math.max(0, b.fuel - stats.fuelBurnRate * dt);
-      sfx.playBurner(nowMs);
       if (Math.random() < 0.45) {
         this._spawnParticles(b.x, b.y + 18, '#ffd470', 1, 35);
       }
@@ -848,6 +944,12 @@ class Game {
           sfx.playHit();
           this._setStatus('🐦 Fågelnäbb tog hål i tyget!');
           this._spawnParticles(bird.x, bird.y, '#f2e8d5', 12, 120);
+        } else if (!bird.closeCalled && dist < bird.radius + b.envelopeRadius + 24 && bird.x < env.x) {
+          bird.closeCalled = true;
+          const bonus = this.masterMode ? 6 : 3;
+          this.runCoins += bonus;
+          sfx.playCloseCall();
+          this.floatingTexts.push(new FloatingText(env.x, env.y - 36, `✨ Nära ögat! +${bonus} 🧶`, '#a8f0c6'));
         }
       }
     }
@@ -866,6 +968,12 @@ class Game {
           sfx.playHit();
           this._setStatus('🌵 Taggig tistel rev i tyget!');
           this._spawnParticles(th.x, th.y, '#d95d47', 12, 110);
+        } else if (!th.closeCalled && dist < th.radius + b.envelopeRadius + 22 && th.x < env.x) {
+          th.closeCalled = true;
+          const bonus = this.masterMode ? 6 : 3;
+          this.runCoins += bonus;
+          sfx.playCloseCall();
+          this.floatingTexts.push(new FloatingText(env.x, env.y - 36, `✨ Nära ögat! +${bonus} 🧶`, '#a8f0c6'));
         }
       }
     }
@@ -899,6 +1007,12 @@ class Game {
           sfx.playHit();
           this._setStatus('🦅 Dykande hök rev tyget!');
           this._spawnParticles(hawk.x, hawk.y, '#c97b5d', 14, 130);
+        } else if (!hawk.closeCalled && dist < hawk.radius + b.envelopeRadius + 24 && hawk.x < env.x) {
+          hawk.closeCalled = true;
+          const bonus = this.masterMode ? 6 : 3;
+          this.runCoins += bonus;
+          sfx.playCloseCall();
+          this.floatingTexts.push(new FloatingText(env.x, env.y - 36, `✨ Nära ögat! +${bonus} 🧶`, '#a8f0c6'));
         }
       }
     }
@@ -969,11 +1083,41 @@ class Game {
         if (dist < fuel.radius + 36) {
           fuel.collected = true;
           this.runFuels += 1;
-          b.fuel = Math.min(stats.maxFuel, b.fuel + stats.maxFuel * 0.70);
+          const refillFrac = fuel.isBossDrop ? 0.25 : 0.70;
+          b.fuel = Math.min(stats.maxFuel, b.fuel + stats.maxFuel * refillFrac);
           sfx.playFuel();
           this._setStatus('⛽ Bränsle påfyllt!');
-          this.floatingTexts.push(new FloatingText(fuel.x, fuel.y - 14, '+70% ⛽', '#ffd980'));
+          this.floatingTexts.push(
+            new FloatingText(fuel.x, fuel.y - 14, `+${Math.round(refillFrac * 100)}% ⛽`, '#ffd980')
+          );
           this._spawnParticles(fuel.x, fuel.y, '#dfa23b', 12, 100);
+        }
+      }
+    }
+
+    // Collect Super Coins (+5) & Repair Patches (+18 HP)
+    for (const sc of this.superCoins) {
+      if (!sc.collected) {
+        const dist = Math.hypot(sc.x - b.x, sc.y - (b.y + 6));
+        if (dist < sc.radius + 38 + stats.magnetRange * 0.4) {
+          sc.collected = true;
+          const gained = Math.round(5 * stats.coinBonusMult * (this.masterMode ? 2 : 1));
+          this.runCoins += gained;
+          sfx.playUpgrade();
+          this.floatingTexts.push(new FloatingText(sc.x, sc.y - 12, `⭐ +${gained} 🧶`, '#ffe88a'));
+          this._spawnParticles(sc.x, sc.y, '#ffd54f', 12, 95);
+        }
+      }
+    }
+    for (const pt of this.patches) {
+      if (!pt.collected) {
+        const dist = Math.hypot(pt.x - b.x, pt.y - (b.y + 6));
+        if (dist < pt.radius + 38) {
+          pt.collected = true;
+          b.hp = Math.min(stats.maxHp, b.hp + 18);
+          sfx.playFuel();
+          this.floatingTexts.push(new FloatingText(pt.x, pt.y - 12, '🩹 +18 tyg', '#a8f0c6'));
+          this._spawnParticles(pt.x, pt.y, '#7db585', 10, 85);
         }
       }
     }
@@ -1039,7 +1183,6 @@ class Game {
     if (mProgress >= mission.target) {
       this.runCoins += mission.reward;
       this.save.missionIndex = (this.save.missionIndex || 0) + 1;
-      persistSave(this.save);
       sfx.playUpgrade();
       this._setStatus(`🎯 Uppdrag klart! +${mission.reward} 🧶`);
       this.floatingTexts.push(new FloatingText(b.x, b.y - 88, `🎯 Klart! +${mission.reward} 🧶`, '#ffe88a'));
@@ -1071,6 +1214,8 @@ class Game {
     this.windGusts = this.windGusts.filter((o) => o.x + o.width / 2 > pruneLeft);
     this.fuels = this.fuels.filter((o) => o.x > pruneLeft && !o.collected);
     this.coins = this.coins.filter((o) => o.x > pruneLeft && !o.collected);
+    this.superCoins = this.superCoins.filter((o) => o.x > pruneLeft && !o.collected);
+    this.patches = this.patches.filter((o) => o.x > pruneLeft && !o.collected);
 
     // Update & collide Active Boss (Mario-style stomp + push)
     if (this.activeBoss) {
@@ -1093,6 +1238,35 @@ class Game {
           sfx.playHit();
           this._setStatus('⚡ Bossens blixt träffade!');
           this._spawnParticles(env.x, env.y, '#ffe97d', 14, 130);
+        }
+      }
+
+      // PaperDragonBoss tail segment collision
+      if (boss.segments && b.invulnTimer <= 0) {
+        for (const seg of boss.segments) {
+          if (Math.hypot(seg.x - env.x, seg.y - env.y) < 42) {
+            b.hp = Math.max(0, b.hp - Math.round(18 * stats.damageMult));
+            b.invulnTimer = 0.85;
+            b.vy = -120;
+            sfx.playHit();
+            this._setStatus('🐉 Akta drakens svans! Trampa på huvudet!');
+            break;
+          }
+        }
+      }
+
+      // NightOwlBoss expanding sound-wave ring collision
+      if (boss.rings && b.invulnTimer <= 0) {
+        for (const ring of boss.rings) {
+          const dRing = Math.hypot(ring.x - env.x, ring.y - env.y);
+          if (!ring.hit && Math.abs(dRing - ring.r) < 16) {
+            ring.hit = true;
+            b.hp = Math.max(0, b.hp - Math.round(18 * stats.damageMult));
+            b.invulnTimer = 0.8;
+            sfx.playHit();
+            this._setStatus('🦉 Nattugglans ljudvåg träffade!');
+            break;
+          }
         }
       }
 
@@ -1144,7 +1318,7 @@ class Game {
         const reward = Math.round((45 + this.bossCount * 25) * stats.coinBonusMult);
         this.runCoins += reward;
         b.hp = Math.min(stats.maxHp, b.hp + 25);
-        b.fuel = Math.min(stats.maxFuel, b.fuel + stats.maxFuel * 0.35);
+        b.fuel = Math.min(stats.maxFuel, b.fuel + stats.maxFuel * 0.20);
         this.bossCount += 1;
         this.nextBossMeter += 500;
         this.activeBoss = null;
@@ -1284,6 +1458,7 @@ class Game {
     const b = this.balloon;
     const stats = b.stats;
     const sub = this.sub;
+    const zone = getUnderwaterZone(this.bossCount);
     const subScroll = 175 + this.bossCount * 15;
 
     this.cameraX += subScroll * dt;
@@ -1292,10 +1467,28 @@ class Game {
     this.distanceMeters += deltaMeters;
 
     if (b.invulnTimer > 0) b.invulnTimer = Math.max(0, b.invulnTimer - dt);
+    if (this.sonarCooldown > 0) this.sonarCooldown = Math.max(0, this.sonarCooldown - dt);
 
-    // Move submarine freely in 4 directions
+    // Sonar Pulse / Bubble Boost (Space underwater, 4s cooldown)
+    if (ctrl.action && this.sonarCooldown <= 0) {
+      this.sonarCooldown = 4.0;
+      this.sonarRings.push({ x: sub.x, y: sub.y, r: 22 });
+      sub.vx = 185;
+      sfx.playSonar();
+      this._setStatus('📡 Sonarpuls! Skrämmer bort hajar!');
+      for (const s of this.sharks) {
+        if (Math.hypot(s.x - sub.x, s.y - sub.y) < 260) {
+          s.speed = -220; // scared shark flees right!
+        }
+      }
+    }
+    for (const sr of this.sonarRings) sr.r += 340 * dt;
+    this.sonarRings = this.sonarRings.filter((sr) => sr.r < 280);
+
+    // Move submarine freely in 4 directions (+ subtle vertical sea currents in deeper zones)
+    const currentY = zone.hasCurrents ? Math.sin(this.time * 1.9 + sub.x * 0.005) * 65 : 0;
     const moveX = ctrl.x * (215 + (this.save.levels.basket || 0) * 3);
-    const moveY = ctrl.y * 235;
+    const moveY = ctrl.y * 235 + currentY;
     sub.vx += (moveX - sub.vx) * Math.min(1, dt * 8);
     sub.vy += (moveY - sub.vy) * Math.min(1, dt * 8);
 
@@ -1344,13 +1537,16 @@ class Game {
 
     if (spawnX >= this.nextSubHazardX) {
       const roll = Math.random();
-      if (roll < 0.52) {
+      if (roll < 0.45) {
         const sy = safeMinY + Math.random() * (safeMaxY - safeMinY);
         this.sharks.push(new SharkHazard(spawnX, sy, 185 + this.bossCount * 24));
-      } else if (roll < 0.85) {
+      } else if (roll < 0.72) {
         const dx = this.cameraX + this.width * (0.48 + Math.random() * 0.48);
         const dcCave = getCaveBounds(dx, this.height, this.bossCount);
         this.depthCharges.push(new DepthChargeHazard(dx, dcCave.ceilingY + 12, 68 + this.bossCount * 10));
+      } else if (zone.hasJellyfish && roll < 0.88) {
+        const jy = safeMinY + Math.random() * (safeMaxY - safeMinY);
+        this.jellyfish.push(new JellyfishHazard(spawnX, jy));
       } else {
         const fromTop = Math.random() < 0.5;
         const rh = fromTop ? spawnCave.ceilingY + 42 : this.height - spawnCave.floorY + 42;
@@ -1373,16 +1569,37 @@ class Game {
       this.nextSubCoinX = spawnX + 230 + Math.random() * 140;
     }
 
-    // Update & collide sharks
+    // Update & collide sharks (+ Close Call!)
     for (const s of this.sharks) {
       s.update(dt, this.time);
-      if (!s.hit && b.invulnTimer <= 0 && Math.hypot(s.x - sub.x, s.y - sub.y) < s.radius + sub.radius - 4) {
-        s.hit = true;
+      if (!s.hit && b.invulnTimer <= 0) {
+        const dist = Math.hypot(s.x - sub.x, s.y - sub.y);
+        if (dist < s.radius + sub.radius - 4) {
+          s.hit = true;
+          b.hp = Math.max(0, b.hp - Math.round(22 * stats.damageMult));
+          b.invulnTimer = 0.85;
+          sfx.playHit();
+          this._setStatus('🦈 Haj bet till ubåten!');
+          this._spawnParticles(s.x, s.y, '#eef4f8', 12, 110);
+        } else if (!s.closeCalled && dist < s.radius + sub.radius + 22 && s.x < sub.x) {
+          s.closeCalled = true;
+          this.runCoins += 3;
+          sfx.playCloseCall();
+          this.floatingTexts.push(new FloatingText(sub.x, sub.y - 28, '✨ Nära ögat! +3 🧶', '#a8f0c6'));
+        }
+      }
+    }
+
+    // Update & collide electric jellyfish
+    for (const jf of this.jellyfish) {
+      jf.update(dt, this.time);
+      if (!jf.hit && jf.isZapping(this.time) && b.invulnTimer <= 0 && Math.hypot(jf.x - sub.x, jf.y - sub.y) < jf.radius + sub.radius - 2) {
+        jf.hit = true;
         b.hp = Math.max(0, b.hp - Math.round(22 * stats.damageMult));
         b.invulnTimer = 0.85;
         sfx.playHit();
-        this._setStatus('🦈 Haj bet till ubåten!');
-        this._spawnParticles(s.x, s.y, '#eef4f8', 12, 110);
+        this._setStatus('⚡ Elektrisk manet gav en stöt!');
+        this._spawnParticles(jf.x, jf.y, '#ffe878', 14, 120);
       }
     }
 
@@ -1441,6 +1658,7 @@ class Game {
     // Prune
     const pruneLeft = this.cameraX - 240;
     this.sharks = this.sharks.filter((o) => o.x > pruneLeft && !o.hit);
+    this.jellyfish = this.jellyfish.filter((o) => o.x > pruneLeft && !o.hit);
     this.depthCharges = this.depthCharges.filter((o) => o.x > pruneLeft && o.y < this.height + 40 && !o.hit);
     this.rocks = this.rocks.filter((o) => o.x + o.width / 2 > pruneLeft);
     this.coins = this.coins.filter((o) => o.x > pruneLeft && !o.collected);
@@ -1468,7 +1686,7 @@ class Game {
       }
     }
 
-    const subLabel = `🌊 Ubåt (${Math.floor(this.subDistance)}/${this.subTarget} m • 🧶 ${this.subCoinsCollected}/${Math.max(1, neededCoins)})`;
+    const subLabel = `🌊 ${zone.name} (${Math.floor(this.subDistance)}/${this.subTarget} m • 🧶 ${this.subCoinsCollected}/${Math.max(1, neededCoins)})`;
     if (this._hudCache.biomeLabel !== subLabel) {
       document.getElementById('biome-name').textContent = subLabel;
       this._hudCache.biomeLabel = subLabel;
@@ -1485,17 +1703,19 @@ class Game {
       const bonus = Math.round(35 * stats.coinBonusMult);
       this.runCoins += bonus;
       b.hp = Math.min(stats.maxHp, b.hp + 20);
-      b.fuel = Math.min(stats.maxFuel, b.fuel + stats.maxFuel * 0.35);
+      b.fuel = Math.min(stats.maxFuel, b.fuel + stats.maxFuel * 0.20);
       this.phase = 'flight';
       this.landingPad = null;
       this.sub = null;
       this.sharks = [];
+      this.jellyfish = [];
+      this.sonarRings = [];
       this.depthCharges = [];
       this.rocks = [];
       this.coins = [];
       this.nextHazardX = this.cameraX + this.width + 180;
       sfx.playUpgrade();
-      this._setStatus(`🎈 Tillbaka i ballongen! +${bonus} 🧶 & +35% bränsle!`);
+      this._setStatus(`🎈 Tillbaka i ballongen! +${bonus} 🧶 & +20% bränsle!`);
       this.floatingTexts.push(new FloatingText(b.x, b.y - 50, `🎈 +${bonus} 🧶`, '#ffe88a'));
     }
 
@@ -1530,75 +1750,63 @@ class Game {
   }
 
   _drawUnderwaterScene(ctx) {
-    // Deep teal-to-indigo crocheted felt underwater backdrop
+    const zone = getUnderwaterZone(this.bossCount);
     const seaGrad = ctx.createLinearGradient(0, 0, 0, this.height);
-    seaGrad.addColorStop(0, '#4d9aa6');
-    seaGrad.addColorStop(0.55, '#2b6777');
-    seaGrad.addColorStop(1, '#193d4a');
+    seaGrad.addColorStop(0, zone.waterTop);
+    seaGrad.addColorStop(0.55, zone.waterMid);
+    seaGrad.addColorStop(1, zone.waterBot);
     ctx.fillStyle = seaGrad;
     ctx.fillRect(0, 0, this.width, this.height);
 
-    // Chalky sunbeams from water surface
-    ctx.save();
-    for (let i = 0; i < 4; i++) {
-      const bx = this.width * (0.15 + i * 0.24) + Math.sin(this.time * 0.6 + i) * 20;
-      ctx.fillStyle = 'rgba(205, 248, 255, 0.08)';
-      ctx.beginPath();
-      ctx.moveTo(bx - 30, 0);
-      ctx.lineTo(bx + 30, 0);
-      ctx.lineTo(bx + 90, this.height);
-      ctx.lineTo(bx - 50, this.height);
-      ctx.closePath();
-      ctx.fill();
+    // Chalky sunbeams from water surface (skipped in dark abyss)
+    if (!zone.dark) {
+      ctx.save();
+      for (let i = 0; i < 4; i++) {
+        const bx = this.width * (0.15 + i * 0.24) + Math.sin(this.time * 0.6 + i) * 20;
+        ctx.fillStyle = 'rgba(205, 248, 255, 0.08)';
+        ctx.beginPath();
+        ctx.moveTo(bx - 30, 0);
+        ctx.lineTo(bx + 30, 0);
+        ctx.lineTo(bx + 90, this.height);
+        ctx.lineTo(bx - 50, this.height);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
     }
-    ctx.restore();
 
     // Rocky cave ceiling & rocky cave floor
     const step = 24;
     ctx.save();
-    // Ceiling rocks
     ctx.beginPath();
     ctx.moveTo(0, 0);
     for (let sx = 0; sx <= this.width + step; sx += step) {
-      const wx = sx + this.cameraX;
-      ctx.lineTo(sx, getCaveBounds(wx, this.height, this.bossCount).ceilingY);
+      ctx.lineTo(sx, getCaveBounds(sx + this.cameraX, this.height, this.bossCount).ceilingY);
     }
     ctx.lineTo(this.width, 0);
     ctx.closePath();
-    ctx.fillStyle = '#263d42';
+    ctx.fillStyle = zone.rockTop;
     ctx.fill();
-    if (this.feltPattern) {
-      ctx.fillStyle = this.feltPattern;
-      ctx.fill();
-    }
     ctx.beginPath();
     for (let sx = 0; sx <= this.width + step; sx += step) {
-      const wx = sx + this.cameraX;
-      const cy = getCaveBounds(wx, this.height, this.bossCount).ceilingY;
+      const cy = getCaveBounds(sx + this.cameraX, this.height, this.bossCount).ceilingY;
       if (sx === 0) ctx.moveTo(sx, cy);
       else ctx.lineTo(sx, cy);
     }
     drawStitchedStroke(ctx, 'rgba(170, 225, 215, 0.45)', 2.2, [7, 5]);
 
-    // Floor rocks
     ctx.beginPath();
     ctx.moveTo(0, this.height);
     for (let sx = 0; sx <= this.width + step; sx += step) {
-      const wx = sx + this.cameraX;
-      ctx.lineTo(sx, getCaveBounds(wx, this.height, this.bossCount).floorY);
+      ctx.lineTo(sx, getCaveBounds(sx + this.cameraX, this.height, this.bossCount).floorY);
     }
     ctx.lineTo(this.width, this.height);
     ctx.closePath();
-    ctx.fillStyle = '#22363a';
+    ctx.fillStyle = zone.rockBot;
     ctx.fill();
-    if (this.feltPattern) {
-      ctx.fillStyle = this.feltPattern;
-      ctx.fill();
-    }
     ctx.beginPath();
     for (let sx = 0; sx <= this.width + step; sx += step) {
-      const wx = sx + this.cameraX;
-      const fy = getCaveBounds(wx, this.height, this.bossCount).floorY;
+      const fy = getCaveBounds(sx + this.cameraX, this.height, this.bossCount).floorY;
       if (sx === 0) ctx.moveTo(sx, fy);
       else ctx.lineTo(sx, fy);
     }
@@ -1608,9 +1816,40 @@ class Game {
     ctx.save();
     ctx.translate(-this.cameraX, 0);
 
-    for (const r of this.rocks) r.draw(ctx, this.feltPattern);
+    // Submarine forward headlight beam in dark abyss zone!
+    if (zone.dark && this.sub) {
+      ctx.save();
+      const grad = ctx.createRadialGradient(this.sub.x + 30, this.sub.y, 10, this.sub.x + 190, this.sub.y, 260);
+      grad.addColorStop(0, 'rgba(255, 245, 190, 0.36)');
+      grad.addColorStop(1, 'rgba(255, 245, 190, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(this.sub.x + 26, this.sub.y - 8);
+      ctx.lineTo(this.sub.x + 340, this.sub.y - 125);
+      ctx.lineTo(this.sub.x + 340, this.sub.y + 125);
+      ctx.lineTo(this.sub.x + 26, this.sub.y + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Sonar rings
+    for (const sr of this.sonarRings) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - sr.r / 280);
+      ctx.strokeStyle = '#9be8ff';
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(sr.x, sr.y, sr.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const r of this.rocks) r.draw(ctx, null);
     for (const coin of this.coins) coin.draw(ctx, this.time);
     for (const dc of this.depthCharges) dc.draw(ctx, this.time);
+    for (const jf of this.jellyfish) jf.draw(ctx, this.time);
     for (const s of this.sharks) s.draw(ctx, this.time);
     if (this.sub) this.sub.draw(ctx, this.time);
     for (const ft of this.floatingTexts) ft.draw(ctx);
@@ -1626,13 +1865,6 @@ class Game {
     }
 
     ctx.restore();
-
-    if (this.feltPattern) {
-      ctx.save();
-      ctx.fillStyle = this.feltPattern;
-      ctx.fillRect(0, 0, this.width, this.height);
-      ctx.restore();
-    }
   }
 
   _drawScene() {
@@ -1811,7 +2043,22 @@ class Game {
         scale: 1.25,
         scarf: true,
         tilt: (1 - t) * -0.25,
+        hat: this.balloon.hat,
       });
+      ctx.restore();
+    }
+
+    // Warm basket lantern cone during Norrsken & Natt biome
+    if (this.balloon && biome.starsAlpha > 0.35) {
+      ctx.save();
+      ctx.globalAlpha = biome.starsAlpha * 0.25;
+      ctx.fillStyle = '#ffe89c';
+      ctx.beginPath();
+      ctx.moveTo(this.balloon.x + 14, this.balloon.y + 38);
+      ctx.lineTo(this.balloon.x + 260, this.balloon.y - 50);
+      ctx.lineTo(this.balloon.x + 260, this.balloon.y + 130);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
 
@@ -1822,6 +2069,8 @@ class Game {
     for (const ic of this.icicles) ic.draw(ctx, this.time);
     for (const em of this.embers) em.draw(ctx, this.time);
     for (const coin of this.coins) coin.draw(ctx, this.time);
+    for (const sc of this.superCoins) sc.draw(ctx, this.time);
+    for (const pt of this.patches) pt.draw(ctx, this.time);
     for (const fuel of this.fuels) fuel.draw(ctx);
     for (const th of this.thistles) th.draw(ctx, this.time);
     for (const bird of this.birds) bird.draw(ctx, this.time);
@@ -1834,6 +2083,7 @@ class Game {
       // Idle showcase balloon on start screen
       const demo = new Balloon(this.width * 0.22, this.height * 0.46 + Math.sin(this.time * 1.6) * 14, computeStats(this.save));
       demo.burnerActive = Math.sin(this.time * 2.5) > 0.2;
+      demo.hat = this.save.bestDistance >= 750 ? 'santa' : this.save.bestDistance >= 300 ? 'goggles' : 'bow';
       demo.draw(ctx, this.knitPattern, this.time);
     }
 
@@ -1850,14 +2100,6 @@ class Game {
     }
 
     ctx.restore();
-
-    // Subtle overall felt/chalk paper grain overlay
-    if (this.feltPattern) {
-      ctx.save();
-      ctx.fillStyle = this.feltPattern;
-      ctx.fillRect(0, 0, this.width, this.height);
-      ctx.restore();
-    }
   }
 
   _loop(nowMs) {

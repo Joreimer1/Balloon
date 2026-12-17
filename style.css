@@ -724,3 +724,25 @@ button {
   text-decoration: underline;
   padding: 4px;
 }
+
+/* GPU-composited felt overlay (zero per-frame canvas fill cost) */
+#felt-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  background-repeat: repeat;
+  opacity: 0.95;
+}
+
+.rival-banner {
+  background: rgba(217, 93, 71, 0.16);
+  border: 2px dashed rgba(217, 93, 71, 0.55);
+  border-radius: 12px;
+  padding: 9px 14px;
+  margin-bottom: 10px;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #7c2618;
+  text-align: center;
+}

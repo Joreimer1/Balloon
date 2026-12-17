@@ -275,3 +275,111 @@ export function getCaveBounds(worldX, height, bossCount = 1) {
   const floorY = Math.min(height - 38, center + gap / 2);
   return { ceilingY, floorY };
 }
+
+export const UNDERWATER_ZONES = [
+  {
+    name: 'Korallgrottan',
+    waterTop: '#4d9aa6',
+    waterMid: '#2b6777',
+    waterBot: '#193d4a',
+    rockTop: '#263d42',
+    rockBot: '#22363a',
+    dark: false,
+    hasJellyfish: false,
+    hasCurrents: false,
+  },
+  {
+    name: 'Skeppsvraket',
+    waterTop: '#3e7a8a',
+    waterMid: '#254f5e',
+    waterBot: '#172f3a',
+    rockTop: '#47362b',
+    rockBot: '#382920',
+    dark: false,
+    hasJellyfish: true,
+    hasCurrents: false,
+  },
+  {
+    name: 'Djuphavsgraven',
+    waterTop: '#1c3045',
+    waterMid: '#101d2e',
+    waterBot: '#08101a',
+    rockTop: '#16202e',
+    rockBot: '#101824',
+    dark: true,
+    hasJellyfish: true,
+    hasCurrents: true,
+  },
+  {
+    name: 'Isgrottan',
+    waterTop: '#5ca7c2',
+    waterMid: '#37738f',
+    waterBot: '#1c4257',
+    rockTop: '#a8d5e5',
+    rockBot: '#8bbcd1',
+    dark: false,
+    hasJellyfish: false,
+    hasCurrents: true,
+  },
+];
+
+export function getUnderwaterZone(bossCount) {
+  const idx = Math.max(0, (bossCount - 1) % UNDERWATER_ZONES.length);
+  return UNDERWATER_ZONES[idx];
+}
+
+export class JellyfishHazard {
+  // Electric pulsing felt jellyfish — glows bright yellow when zapping!
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.baseY = y;
+    this.radius = 22;
+    this.hit = false;
+    this.phase = Math.random() * Math.PI * 2;
+  }
+
+  isZapping(time) {
+    return Math.sin(time * 2.8 + this.phase) > 0.2;
+  }
+
+  update(dt, time) {
+    this.y = this.baseY + Math.sin(time * 2.2 + this.phase) * 24;
+  }
+
+  draw(ctx, time) {
+    const zap = this.isZapping(time);
+    ctx.save();
+    ctx.translate(this.x, this.y);
+
+    if (zap) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 232, 110, 0.25)';
+      ctx.fill();
+    }
+
+    // Tentacles
+    ctx.strokeStyle = zap ? '#ffe878' : '#e89ec4';
+    ctx.lineWidth = 2.2;
+    for (let i = -2; i <= 2; i++) {
+      const sway = Math.sin(time * 8 + i + this.phase) * 5;
+      ctx.beginPath();
+      ctx.moveTo(i * 5, 4);
+      ctx.quadraticCurveTo(i * 5 + sway, 16, i * 5 - sway * 0.5, 26);
+      ctx.stroke();
+    }
+
+    // Dome
+    ctx.beginPath();
+    ctx.arc(0, 4, 16, Math.PI, 0);
+    ctx.closePath();
+    ctx.fillStyle = zap ? '#ffd95e' : '#d678ab';
+    ctx.fill();
+    ctx.strokeStyle = '#5c2846';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}

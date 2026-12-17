@@ -46,29 +46,31 @@ export class InputManager {
     if (this.keys.has('ArrowUp') || this.keys.has('KeyW') || this.keys.has('Space')) y -= 1;
     if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) y += 1;
 
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    const pad = Array.from(pads).find((p) => p && p.connected);
+    let action = this.keys.has('Space');
 
-    if (pad) {
-      this.gamepadConnected = true;
-      this.gamepadName = pad.id || 'Joystick';
+    if (this.gamepadConnected && navigator.getGamepads) {
+      const pads = navigator.getGamepads();
+      const pad = Array.from(pads).find((p) => p && p.connected);
 
-      const deadzone = 0.16;
-      const ax0 = Math.abs(pad.axes[0] || 0) > deadzone ? pad.axes[0] : 0;
-      const ax1 = Math.abs(pad.axes[1] || 0) > deadzone ? pad.axes[1] : 0;
+      if (pad) {
+        this.gamepadName = pad.id || 'Joystick';
+        const deadzone = 0.16;
+        const ax0 = Math.abs(pad.axes[0] || 0) > deadzone ? pad.axes[0] : 0;
+        const ax1 = Math.abs(pad.axes[1] || 0) > deadzone ? pad.axes[1] : 0;
 
-      // D-pad & primary action buttons (A/Cross/Trigger for burner)
-      let padX = ax0;
-      let padY = ax1;
-      if (pad.buttons[14]?.pressed) padX -= 1;
-      if (pad.buttons[15]?.pressed) padX += 1;
-      if (pad.buttons[12]?.pressed || pad.buttons[0]?.pressed) padY -= 1;
-      if (pad.buttons[13]?.pressed || pad.buttons[1]?.pressed) padY += 1;
+        let padX = ax0;
+        let padY = ax1;
+        if (pad.buttons[14]?.pressed) padX -= 1;
+        if (pad.buttons[15]?.pressed) padX += 1;
+        if (pad.buttons[12]?.pressed || pad.buttons[0]?.pressed) padY -= 1;
+        if (pad.buttons[13]?.pressed || pad.buttons[1]?.pressed) padY += 1;
+        if (pad.buttons[2]?.pressed || pad.buttons[3]?.pressed) action = true;
 
-      if (Math.abs(padX) > Math.abs(x)) x = Math.max(-1, Math.min(1, padX));
-      if (Math.abs(padY) > Math.abs(y)) y = Math.max(-1, Math.min(1, padY));
-    } else if (this.gamepadConnected) {
-      this._refreshGamepadFlag();
+        if (Math.abs(padX) > Math.abs(x)) x = Math.max(-1, Math.min(1, padX));
+        if (Math.abs(padY) > Math.abs(y)) y = Math.max(-1, Math.min(1, padY));
+      } else {
+        this._refreshGamepadFlag();
+      }
     }
 
     return {
@@ -76,6 +78,7 @@ export class InputManager {
       y: Math.max(-1, Math.min(1, y)),
       burner: y < -0.15,
       vent: y > 0.2,
+      action,
     };
   }
 }

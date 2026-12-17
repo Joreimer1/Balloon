@@ -4,11 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Bellas ballongfärd</title>
-  <link rel="stylesheet" href="style.css?v=2" />
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 <body>
   <div id="game-shell">
     <canvas id="game-canvas"></canvas>
+    <div id="felt-overlay"></div>
 
     <!-- Top HUD (visible during flight) -->
     <div id="hud" class="hidden">
@@ -152,6 +153,7 @@
             <div class="stat-val" id="final-coins">+0 🧶</div>
           </div>
         </div>
+        <div id="rival-banner" class="rival-banner hidden"></div>
         <div id="gameover-mission" class="mission-banner">🎯 Nästa uppdrag: —</div>
 
         <div class="btn-row">
@@ -214,6 +216,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/game.js?v=3"></script>
+  <script type="module" src="src/game.js?v=4"></script>
 </body>
 </html>

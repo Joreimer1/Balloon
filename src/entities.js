@@ -2,7 +2,7 @@ import { drawStitchedStroke } from './textures.js';
 
 // Cartoon Yorkshire Terrier ("Bella") in chalky/felt style
 export function drawYorkie(ctx, x, y, time, opts = {}) {
-  const { scale = 1, headOnly = false, scarf = false, tilt = 0 } = opts;
+  const { scale = 1, headOnly = false, scarf = false, tilt = 0, hat = 'bow' } = opts;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
@@ -87,12 +87,39 @@ export function drawYorkie(ctx, x, y, time, opts = {}) {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Cute little red Yorkie bow on top of head
-  ctx.fillStyle = '#d95d47';
-  ctx.beginPath();
-  ctx.arc(-2, -8, 2.5, 0, Math.PI * 2);
-  ctx.arc(2, -8, 2.5, 0, Math.PI * 2);
-  ctx.fill();
+  // Bella's unlocked headgear (red bow, pilot goggles at 300m+, or Santa hat at 750m+!)
+  if (hat === 'santa') {
+    ctx.fillStyle = '#d94136';
+    ctx.strokeStyle = '#5c1812';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-7, -6);
+    ctx.quadraticCurveTo(0, -21, 9, -12);
+    ctx.lineTo(6, -6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fff9f0';
+    ctx.fillRect(-7.5, -8, 15, 3);
+    ctx.beginPath();
+    ctx.arc(9, -12, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (hat === 'goggles') {
+    ctx.fillStyle = '#6ba3be';
+    ctx.strokeStyle = '#4a3318';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(-3.5, -6.5, 2.7, 0, Math.PI * 2);
+    ctx.arc(3.5, -6.5, 2.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#d95d47';
+    ctx.beginPath();
+    ctx.arc(-2, -8, 2.5, 0, Math.PI * 2);
+    ctx.arc(2, -8, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Shiny dark eyes
   ctx.fillStyle = '#1f1916';
@@ -142,6 +169,8 @@ export class Balloon {
     this.leakTimer = 0;
     this.patchPulse = 0;
     this.hasPilot = true;
+    this.hat = 'bow';
+    this.upgradeTier = 0;
   }
 
   getEnvelopeCenter() {
@@ -172,29 +201,30 @@ export class Balloon {
     ctx.lineTo(5, 34);
     ctx.stroke();
 
-    // Burner flame
+    // Burner flame (scales visually with burner/upgrade tier!)
     if (this.burnerActive && this.fuel > 0) {
       const flicker = Math.sin(time * 38) * 3;
+      const boostH = Math.min(8, this.upgradeTier * 1.4);
       ctx.save();
       ctx.beginPath();
-      ctx.moveTo(-7, 24);
-      ctx.quadraticCurveTo(0, 4 + flicker, 7, 24);
+      ctx.moveTo(-7 - boostH * 0.25, 24);
+      ctx.quadraticCurveTo(0, 4 - boostH + flicker, 7 + boostH * 0.25, 24);
       ctx.closePath();
-      ctx.fillStyle = '#f28b30';
+      ctx.fillStyle = this.upgradeTier >= 4 ? '#ff7733' : '#f28b30';
       ctx.fill();
 
       ctx.beginPath();
       ctx.moveTo(-4, 24);
-      ctx.quadraticCurveTo(0, 11 + flicker * 0.6, 4, 24);
+      ctx.quadraticCurveTo(0, 11 - boostH * 0.5 + flicker * 0.6, 4, 24);
       ctx.closePath();
-      ctx.fillStyle = '#ffe588';
+      ctx.fillStyle = this.upgradeTier >= 4 ? '#fff3a8' : '#ffe588';
       ctx.fill();
       ctx.restore();
     }
 
     // Bella peeking happily out of the basket!
     if (this.hasPilot) {
-      drawYorkie(ctx, 0, 31, time, { scale: 0.92, headOnly: true });
+      drawYorkie(ctx, 0, 31, time, { scale: 0.92, headOnly: true, hat: this.hat });
     }
 
     // Crocheted / knitted basket
@@ -1041,6 +1071,83 @@ export class WebTrap {
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.stroke();
     });
+
+    ctx.restore();
+  }
+}
+
+
+export class SuperCoinPickup {
+  // High-value golden star button (+5 coins!) placed in risk/reward spots
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = 16;
+    this.collected = false;
+    this.phase = Math.random() * Math.PI * 2;
+  }
+
+  draw(ctx, time) {
+    const bob = Math.sin(time * 4 + this.phase) * 5;
+    ctx.save();
+    ctx.translate(this.x, this.y + bob);
+    ctx.rotate(Math.sin(time * 2 + this.phase) * 0.2);
+
+    // Glow
+    ctx.beginPath();
+    ctx.arc(0, 0, 20, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 224, 102, 0.25)';
+    ctx.fill();
+
+    // 5-point stitched golden star
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 15 : 7;
+      const ang = (i * Math.PI) / 5 - Math.PI / 2;
+      const sx = Math.cos(ang) * r;
+      const sy = Math.sin(ang) * r;
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#ffd54f';
+    ctx.fill();
+    ctx.strokeStyle = '#7a4d0e';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
+export class PatchPickup {
+  // Stitched felt repair patch (+18 fabric HP)
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = 16;
+    this.collected = false;
+    this.phase = Math.random() * Math.PI * 2;
+  }
+
+  draw(ctx, time) {
+    const bob = Math.sin(time * 3 + this.phase) * 5;
+    ctx.save();
+    ctx.translate(this.x, this.y + bob);
+
+    ctx.beginPath();
+    ctx.roundRect(-13, -11, 26, 22, 5);
+    ctx.fillStyle = '#7db585';
+    ctx.fill();
+    ctx.strokeStyle = '#2d5233';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    drawStitchedStroke(ctx, '#f2faef', 1.6, [4, 3]);
+
+    // Plus cross
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-2.5, -6, 5, 12);
+    ctx.fillRect(-6, -2.5, 12, 5);
 
     ctx.restore();
   }
