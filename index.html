@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Bellas ballongfärd</title>
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=5" />
 </head>
 <body>
   <div id="game-shell">
@@ -130,6 +130,9 @@
           <button id="start-btn" class="primary-btn">Starta färden</button>
           <button id="open-shop-start-btn" class="secondary-btn">Verkstad &amp; Uppgraderingar</button>
         </div>
+        <div class="demo-link-row">
+          <button id="open-demo-btn" class="text-btn">🧪 Övningsläge — testa valfri boss eller minibana (sparas ej)</button>
+        </div>
       </div>
     </div>
 
@@ -214,8 +217,44 @@
         </form>
       </div>
     </div>
+
+    <!-- Demo / Practice Stage Selector -->
+    <div id="demo-screen" class="overlay hidden">
+      <div class="felt-panel demo-panel">
+        <div class="badge-top">ÖVNINGSLÄGE (SPARAS EJ PÅ TOPPLISTAN)</div>
+        <h2>Välj boss eller minibana</h2>
+        <p class="subtitle">
+          Hoppa direkt in med extra starkt tyg (500 HP) och extra bränsle för att prova allt!
+        </p>
+
+        <div class="demo-section-title">👾 Bossar</div>
+        <div class="demo-grid">
+          <button class="mini-btn demo-pick" data-type="boss" data-idx="0">1. Kung Kråka (500 m)</button>
+          <button class="mini-btn demo-pick" data-type="boss" data-idx="1">2. Stormjätten (1000 m)</button>
+          <button class="mini-btn demo-pick" data-type="boss" data-idx="2">3. Tistelkungen (1500 m)</button>
+          <button class="mini-btn demo-pick" data-type="boss" data-idx="3">4. Pappersdraken (2000 m)</button>
+          <button class="mini-btn demo-pick" data-type="boss" data-idx="4">5. Isbjörns-Zeppelinaren (2500 m)</button>
+          <button class="mini-btn demo-pick" data-type="boss" data-idx="5">6. Nattugglan (3000 m)</button>
+          <button class="mini-btn demo-pick" data-type="boss" data-idx="6">7. Kejsar Katt — Slutboss!</button>
+        </div>
+
+        <div class="demo-section-title">🎮 Bonusbanor</div>
+        <div class="demo-grid">
+          <button class="mini-btn demo-pick" data-type="mini" data-idx="0">🚤 Ubåtsgrottan</button>
+          <button class="mini-btn demo-pick" data-type="mini" data-idx="1">🛡️ Stridsvagn</button>
+          <button class="mini-btn demo-pick" data-type="mini" data-idx="2">👾 Space Invaders</button>
+          <button class="mini-btn demo-pick" data-type="mini" data-idx="3">🟡 Garnlabyrint (Pac-Man)</button>
+          <button class="mini-btn demo-pick" data-type="mini" data-idx="4">✈️ Defender / Flygplan</button>
+          <button class="mini-btn demo-pick" data-type="mini" data-idx="5">🧩 Mini Tetris</button>
+        </div>
+
+        <div class="btn-row" style="margin-top: 16px;">
+          <button id="demo-close-btn" class="secondary-btn">Tillbaka</button>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <script type="module" src="src/game.js?v=4"></script>
+  <script type="module" src="src/game.js?v=5"></script>
 </body>
 </html>

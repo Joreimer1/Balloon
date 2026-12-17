@@ -746,3 +746,33 @@ button {
   color: #7c2618;
   text-align: center;
 }
+
+.demo-link-row {
+  margin-top: 10px;
+  text-align: center;
+}
+
+.demo-panel {
+  max-width: 640px;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.demo-section-title {
+  font-size: 0.85rem;
+  font-weight: 900;
+  color: var(--felt-muted);
+  margin: 10px 0 6px;
+}
+
+.demo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.demo-pick {
+  padding: 9px 10px;
+  text-align: left;
+  font-size: 0.85rem;
+}

@@ -133,6 +133,7 @@ class Game {
     this.nextSubHazardX = 0;
     this.nextSubCoinX = 0;
     this.launchTimer = 0;
+    this.demoMode = false;
     this._hudCache = {};
     this.time = 0;
     this.lastFrame = performance.now();
@@ -184,6 +185,22 @@ class Game {
         document.getElementById('start-screen').classList.remove('hidden');
         this.state = 'start';
       }
+    });
+
+    document.getElementById('open-demo-btn').addEventListener('click', () => {
+      document.getElementById('start-screen').classList.add('hidden');
+      document.getElementById('demo-screen').classList.remove('hidden');
+    });
+    document.getElementById('demo-close-btn').addEventListener('click', () => {
+      document.getElementById('demo-screen').classList.add('hidden');
+      document.getElementById('start-screen').classList.remove('hidden');
+    });
+    document.querySelectorAll('.demo-pick').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const type = btn.dataset.type;
+        const idx = Number(btn.dataset.idx);
+        this.startDemoStage(type, idx);
+      });
     });
 
     document.getElementById('mute-btn').addEventListener('click', (e) => {
@@ -348,6 +365,7 @@ class Game {
   }
 
   startRun() {
+    this.demoMode = false;
     const stats = computeStats(this.save);
     this.balloon = new Balloon(180, this._getGroundY(180) - 56, stats);
     this.balloon.hasPilot = false;
@@ -419,6 +437,56 @@ class Game {
     notifyRunStart();
   }
 
+  startDemoStage(type, idx) {
+    this.startRun();
+    this.demoMode = true;
+    const b = this.balloon;
+    b.hasPilot = true;
+    b.stats.maxHp = 500;
+    b.stats.maxFuel = 500;
+    b.hp = 500;
+    b.fuel = 500;
+    b.y = this.height * 0.42;
+    document.getElementById('demo-screen').classList.add('hidden');
+
+    if (type === 'boss') {
+      this.phase = 'flight';
+      this.bossCount = idx;
+      this.distanceMeters = (idx + 1) * 500;
+      this.cameraX = this.distanceMeters * PIXELS_PER_METER;
+      b.x = this.cameraX + 180;
+      this.nextBossMeter = this.distanceMeters + 500;
+      this.activeBoss = createBossForCount(idx, this.cameraX + this.width + 110, this.height * 0.35);
+      document.getElementById('boss-name').textContent = `👾 ${this.activeBoss.name}`;
+      document.getElementById('boss-hud').classList.remove('hidden');
+      this._setStatus(`🧪 ÖVNING: ${this.activeBoss.name}`);
+    } else if (idx === 0) {
+      // Submarine Cave
+      this.bossCount = 1;
+      this.phase = 'underwater';
+      const startSubX = this.cameraX + 170;
+      const startCave = getCaveBounds(startSubX, this.height, this.bossCount);
+      this.sub = new Submarine(startSubX, (startCave.ceilingY + startCave.floorY) / 2);
+      this.subDistance = 0;
+      this.subTarget = 160;
+      this.subCoinsSpawned = 0;
+      this.subCoinsCollected = 0;
+      this.exitHoleX = null;
+      this.nextSubHazardX = this.cameraX + this.width + 60;
+      this.nextSubCoinX = this.cameraX + this.width + 140;
+      this._setStatus('🧪 ÖVNING: Ubåtsgrottan (Space = Sonar!)');
+    } else {
+      this.phase = 'minigame';
+      this.bossCount = idx;
+      if (idx === 1) this.activeMiniGame = new TankStage(this.width, this.height, b);
+      else if (idx === 2) this.activeMiniGame = new InvadersStage(this.width, this.height, b);
+      else if (idx === 3) this.activeMiniGame = new PacManStage(this.width, this.height, b);
+      else if (idx === 4) this.activeMiniGame = new DefenderStage(this.width, this.height, b);
+      else this.activeMiniGame = new TetrisStage(this.width, this.height, b);
+      this._setStatus(`🧪 ÖVNING: ${this.activeMiniGame.getHudLabel()}`);
+    }
+  }
+
   openShop() {
     document.getElementById('start-screen').classList.add('hidden');
     document.getElementById('gameover-screen').classList.add('hidden');
@@ -481,12 +549,14 @@ class Game {
     const distanceBonus = Math.floor(dist / 25) + (isVictory ? 200 : 0);
     const totalEarned = this.runCoins + distanceBonus;
 
-    this.save.coins += totalEarned;
-    if (dist > this.save.bestDistance) {
-      this.save.bestDistance = dist;
+    if (!this.demoMode) {
+      this.save.coins += totalEarned;
+      if (dist > this.save.bestDistance) {
+        this.save.bestDistance = dist;
+      }
+      persistSave(this.save);
+      syncProgress(this.save, true).then(() => this._loadLeaderboard());
     }
-    persistSave(this.save);
-    syncProgress(this.save, true).then(() => this._loadLeaderboard());
 
     // Rival-pep banner comparing against live family leaderboard!
     const rivalEl = document.getElementById('rival-banner');
@@ -695,10 +765,12 @@ class Game {
     const ctrl = this.input.getAxes();
 
     // Non-blocking background heartbeat every 8s to validate distance & coin progression
-    this.heartbeatTimer = (this.heartbeatTimer || 0) + dt;
-    if (this.heartbeatTimer >= 8.0) {
-      this.heartbeatTimer = 0;
-      sendHeartbeat(this.distanceMeters, this.runCoins);
+    if (!this.demoMode) {
+      this.heartbeatTimer = (this.heartbeatTimer || 0) + dt;
+      if (this.heartbeatTimer >= 8.0) {
+        this.heartbeatTimer = 0;
+        sendHeartbeat(this.distanceMeters, this.runCoins);
+      }
     }
 
     // Update gamepad badge (cached)
