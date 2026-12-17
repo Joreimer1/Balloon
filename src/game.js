@@ -330,7 +330,7 @@ class Game {
     this.slowTimer = 0;
 
     this.nextHazardX = 640;
-    this.nextFuelMeter = 125;
+    this.nextFuelMeter = 115;
     this.nextCoinX = 380;
     this.statusMessage = '';
     this.statusTimer = 0;
@@ -525,11 +525,11 @@ class Game {
   _updateSpawners() {
     const spawnRightX = this.cameraX + this.width + 140;
 
-    // 1. Fuel canisters every ~125-210m
+    // 1. Fuel canisters every ~125-205m
     if (this.distanceMeters >= this.nextFuelMeter) {
       const fy = 110 + Math.random() * (this.height - 270);
       this.fuels.push(new FuelPickup(spawnRightX, fy));
-      const spacing = 140 + Math.min(75, this.distanceMeters * 0.02);
+      const spacing = 125 + Math.min(80, this.distanceMeters * 0.02);
       this.nextFuelMeter = this.distanceMeters + spacing;
     }
 
@@ -892,10 +892,10 @@ class Game {
         if (dist < fuel.radius + 36) {
           fuel.collected = true;
           this.runFuels += 1;
-          b.fuel = Math.min(stats.maxFuel, b.fuel + stats.maxFuel * 0.42);
+          b.fuel = Math.min(stats.maxFuel, b.fuel + stats.maxFuel * 0.70);
           sfx.playFuel();
           this._setStatus('⛽ Bränsle påfyllt!');
-          this.floatingTexts.push(new FloatingText(fuel.x, fuel.y - 14, '+42% ⛽', '#ffd980'));
+          this.floatingTexts.push(new FloatingText(fuel.x, fuel.y - 14, '+70% ⛽', '#ffd980'));
           this._spawnParticles(fuel.x, fuel.y, '#dfa23b', 12, 100);
         }
       }
