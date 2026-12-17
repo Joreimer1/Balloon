@@ -74,8 +74,8 @@ export class GiantBirdBoss extends BaseBoss {
       const homeX = arenaRight - 150;
       this.x += (homeX - this.x) * Math.min(1, dt * 2.5) + this.vx * dt;
       this.vx *= Math.pow(0.88, dt * 6);
-      const targetY = Math.max(110, Math.min(groundY - 120, playerY + Math.sin(time * 2.5) * 75));
-      this.y += (targetY - this.y) * Math.min(1, dt * 2.2);
+      const targetY = Math.max(78, Math.min(groundY - 110, playerY + Math.sin(time * 2.5) * 65));
+      this.y += (targetY - this.y) * Math.min(1, dt * 2.8);
 
       if (this.stateTimer <= 0) {
         this.state = 'telegraph';
@@ -99,6 +99,10 @@ export class GiantBirdBoss extends BaseBoss {
       }
     } else if (this.state === 'dash') {
       this.x += this.vx * dt;
+      // Gently steer toward player's altitude during dash so ceiling-camping isn't safe
+      if (typeof playerY === 'number') {
+        this.y += Math.max(-130, Math.min(130, (playerY - this.y) * 1.4)) * dt;
+      }
       if (this.x < arenaLeft + 85) {
         this.x = arenaLeft + 85;
         this.vx = 90;
@@ -122,7 +126,7 @@ export class GiantBirdBoss extends BaseBoss {
       }
     }
 
-    this.y = Math.max(95, Math.min(groundY - 90, this.y));
+    this.y = Math.max(76, Math.min(groundY - 90, this.y));
   }
 
   draw(ctx, time) {
@@ -247,10 +251,11 @@ export class StormGolemBoss extends BaseBoss {
       this.takeDamage(1, 0, 0);
     }
 
-    const hoverY = 145 + Math.sin(time * 1.8) * 45;
+    const baseHover = playerY < 140 ? 95 : 180;
+    const hoverY = Math.max(82, Math.min(groundY - 150, baseHover + Math.sin(time * 1.7) * 80));
     this.y += (hoverY - this.y) * Math.min(1, dt * 2.5) + this.vy * dt;
     this.vy *= Math.pow(0.85, dt * 6);
-    this.y = Math.max(95, Math.min(groundY - 160, this.y));
+    this.y = Math.max(80, Math.min(groundY - 150, this.y));
 
     this.attackTimer -= dt * speedMult;
     if (this.attackTimer <= 0) {
@@ -367,8 +372,8 @@ export class SpikyKingBoss extends BaseBoss {
       this.vx = -Math.abs(this.vx);
     }
 
-    if (this.y < 100) {
-      this.y = 100;
+    if (this.y < 76) {
+      this.y = 76;
       this.vy = Math.abs(this.vy);
     } else if (this.y > groundY - 85) {
       this.y = groundY - 85;

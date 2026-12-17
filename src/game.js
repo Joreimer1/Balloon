@@ -160,6 +160,13 @@ class Game {
       e.currentTarget.textContent = muted ? '🔇' : '🔊';
     });
 
+    document.getElementById('abort-btn').addEventListener('click', () => {
+      this.returnToMenu();
+    });
+    document.getElementById('gameover-menu-btn').addEventListener('click', () => {
+      this.returnToMenu();
+    });
+
     // Auth & Leaderboard UI
     document.getElementById('open-auth-btn').addEventListener('click', () => {
       document.getElementById('auth-error').classList.add('hidden');
@@ -254,6 +261,22 @@ class Game {
     } catch {
       list.innerHTML = '<li class="lb-empty">Kunde inte nå topplistan just nu.</li>';
     }
+  }
+
+  returnToMenu() {
+    this.state = 'start';
+    this.phase = 'flight';
+    this.activeBoss = null;
+    this.balloon = null;
+    this.sub = null;
+    this.landingPad = null;
+    document.getElementById('hud').classList.add('hidden');
+    document.getElementById('status-banner').classList.add('hidden');
+    document.getElementById('boss-hud').classList.add('hidden');
+    document.getElementById('gameover-screen').classList.add('hidden');
+    document.getElementById('shop-screen').classList.add('hidden');
+    this._refreshStartUI();
+    document.getElementById('start-screen').classList.remove('hidden');
   }
 
   _refreshStartUI() {
@@ -718,23 +741,36 @@ class Game {
       const pad = this.landingPad;
       this._setStatus('⚓ Landa ballongen på bryggan vid ubåten!');
       if (b.y + 52 >= pad.y - 6 && Math.abs(b.x - pad.x) < pad.width * 0.55) {
-        // Landed on dock -> hop into submarine!
-        this.phase = 'underwater';
-        const startSubX = this.cameraX + 170;
-        const startCave = getCaveBounds(startSubX, this.height, this.bossCount);
-        this.sub = new Submarine(startSubX, (startCave.ceilingY + startCave.floorY) / 2);
-        this.subDistance = 0;
-        this.subTarget = 200 + this.bossCount * 35;
-        this.sharks = [];
-        this.depthCharges = [];
-        this.rocks = [];
-        this.coins = [];
-        this.fuels = [];
-        this.nextSubHazardX = this.cameraX + this.width + 60;
-        this.nextSubCoinX = this.cameraX + this.width + 140;
-        sfx.playUpgrade();
-        this._setStatus('🚤 Under ytan! Akta hajar, sjunkbomber & klippor!');
-        return;
+        // Require a reasonably soft landing (not full speed)
+        const tooFastDown = b.vy > 125;
+        const tooFastSide = Math.abs(b.steerVx || 0) > 135;
+        if (tooFastDown || tooFastSide) {
+          b.y = pad.y - 58;
+          b.vy = -170;
+          b.hp = Math.max(0, b.hp - Math.round(14 * stats.damageMult));
+          sfx.playHit();
+          this._setStatus('⚠️ För hårt! Landa mjukare på bryggan!');
+          this.floatingTexts.push(new FloatingText(b.x, b.y - 45, '💥 För hårt!', '#ff9d80'));
+          this._spawnParticles(b.x, pad.y, '#e8dcc4', 10, 95);
+        } else {
+          // Soft landing on dock -> hop into submarine!
+          this.phase = 'underwater';
+          const startSubX = this.cameraX + 170;
+          const startCave = getCaveBounds(startSubX, this.height, this.bossCount);
+          this.sub = new Submarine(startSubX, (startCave.ceilingY + startCave.floorY) / 2);
+          this.subDistance = 0;
+          this.subTarget = 200 + this.bossCount * 35;
+          this.sharks = [];
+          this.depthCharges = [];
+          this.rocks = [];
+          this.coins = [];
+          this.fuels = [];
+          this.nextSubHazardX = this.cameraX + this.width + 60;
+          this.nextSubCoinX = this.cameraX + this.width + 140;
+          sfx.playUpgrade();
+          this._setStatus('🚤 Under ytan! Akta hajar, sjunkbomber & klippor!');
+          return;
+        }
       } else if (b.y + 52 >= this.height - 50) {
         b.y = this.height - 102;
         b.vy = -125;
@@ -1639,16 +1675,49 @@ class Game {
       const surfSub = new Submarine(subX, subY);
       surfSub.draw(ctx, this.time);
 
-      // Pilot arcing from sub hatch into balloon basket
+      // Stick-figure pilot ("streckgubbe") arcing from sub hatch into balloon basket
       const px = subX + (this.balloon.x - subX) * t;
-      const py = subY + (this.balloon.y + 38 - subY) * t - Math.sin(t * Math.PI) * 95;
+      const py = subY + (this.balloon.y + 38 - subY) * t - Math.sin(t * Math.PI) * 105;
+      const kick = Math.sin(this.time * 22) * 7;
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate((1 - t) * -0.25);
+
+      // Fluttering red yarn scarf
+      ctx.strokeStyle = '#d95d47';
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(px, py, 9, 0, Math.PI * 2);
-      ctx.fillStyle = '#d95d47';
-      ctx.fill();
-      ctx.strokeStyle = '#3b241c';
-      ctx.lineWidth = 2;
+      ctx.moveTo(0, -4);
+      ctx.quadraticCurveTo(-12, -2 + kick * 0.5, -20, 4 - kick * 0.4);
       ctx.stroke();
+
+      // Stick body, arms & kicking legs
+      ctx.strokeStyle = '#2c221c';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      // Torso
+      ctx.moveTo(0, -5);
+      ctx.lineTo(0, 10);
+      // Waving arms
+      ctx.moveTo(-11, -9 - kick * 0.5);
+      ctx.lineTo(0, -1);
+      ctx.lineTo(11, -10 + kick * 0.5);
+      // Kicking legs
+      ctx.moveTo(0, 10);
+      ctx.lineTo(-7, 21 + kick * 0.6);
+      ctx.moveTo(0, 10);
+      ctx.lineTo(7, 21 - kick * 0.6);
+      ctx.stroke();
+
+      // Head
+      ctx.beginPath();
+      ctx.arc(0, -12, 6.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff5e0';
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
       ctx.restore();
     }
 
