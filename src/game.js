@@ -54,7 +54,7 @@ import {
   PacManStage,
   DefenderStage,
   TetrisStage,
-} from './minigames.js?v=9';
+} from './minigames.js?v=10';
 
 const PIXELS_PER_METER = 18;
 
@@ -1844,6 +1844,19 @@ class Game {
     if (this._hudCache.biomeLabel !== label) {
       document.getElementById('biome-name').textContent = label;
       this._hudCache.biomeLabel = label;
+    }
+
+    if (this.activeMiniGame.isFailed && this.activeMiniGame.isFailed()) {
+      this.activeMiniGame = null;
+      if (this.demoMode) {
+        this._endRun('SLUT PÅ LIV I LABYRINTEN');
+      } else {
+        b.hp = Math.max(1, b.hp - Math.round(30 * stats.damageMult));
+        this.phase = 'flight';
+        this.nextHazardX = this.cameraX + this.width + 180;
+        this._setStatus('💀 Bonusbanan misslyckades! -30 tyg');
+      }
+      return;
     }
 
     if (this.activeMiniGame.isDone()) {

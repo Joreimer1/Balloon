@@ -399,6 +399,8 @@ export class PacManStage {
     this.px = 6 * this.cell + this.cell / 2;
     this.py = 7 * this.cell + this.cell / 2;
     this.powerTimer = 0;
+    this.lives = 3;
+    this.failed = false;
     this.ghosts = [
       { x: 1 * this.cell + this.cell / 2, y: 3 * this.cell + this.cell / 2, vx: 1, vy: 0, color: '#d95d47' },
       { x: 11 * this.cell + this.cell / 2, y: 3 * this.cell + this.cell / 2, vx: -1, vy: 0, color: '#6ba3be' },
@@ -407,11 +409,16 @@ export class PacManStage {
   }
 
   getHudLabel() {
-    return `🟡 Garnlabyrint (${this.eatenCount}/${this.targetEaten})`;
+    const hearts = '❤️'.repeat(Math.max(0, this.lives));
+    return `🟡 Garnlabyrint (${this.eatenCount}/${this.targetEaten}) ${hearts}`;
   }
 
   isDone() {
     return this.done;
+  }
+
+  isFailed() {
+    return this.failed;
   }
 
   _isWall(x, y) {
@@ -515,13 +522,18 @@ export class PacManStage {
           game.runCoins += 8;
           sfx.playUpgrade();
         } else if (this.balloon.invulnTimer <= 0) {
-          this.balloon.hp = Math.max(0, this.balloon.hp - Math.round(30 * this.balloon.stats.damageMult));
-          this.balloon.invulnTimer = 1.1;
-          // Respawn Bella at maze start so you can't just tank through ghosts!
+          this.lives -= 1;
+          this.balloon.invulnTimer = 1.2;
+          // Respawn Bella at maze start
           this.px = 6 * this.cell + this.cell / 2;
           this.py = 7 * this.cell + this.cell / 2;
           sfx.playHit();
-          game._setStatus('👻 Spökkatt fångade Bella!');
+          if (this.lives <= 0) {
+            this.failed = true;
+            game._setStatus('💀 Spökkatterna tog alla 3 liv!');
+          } else {
+            game._setStatus(`👻 Spökkatt fångade Bella! ${this.lives} liv kvar!`);
+          }
         }
       }
     }
