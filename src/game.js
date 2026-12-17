@@ -1,7 +1,7 @@
-import { InputManager } from './input.js';
-import { sfx } from './audio.js';
-import { createFeltPattern, createKnitPattern, drawStitchedStroke } from './textures.js';
-import { getBiomeState } from './biomes.js';
+import { InputManager } from './input.js?v=3';
+import { sfx } from './audio.js?v=3';
+import { createFeltPattern, createKnitPattern, drawStitchedStroke } from './textures.js?v=3';
+import { getBiomeState } from './biomes.js?v=3';
 import {
   UPGRADE_DEFS,
   loadSave,
@@ -9,7 +9,7 @@ import {
   getUpgradeCost,
   computeStats,
   getCurrentMission,
-} from './upgrades.js';
+} from './upgrades.js?v=3';
 import {
   Balloon,
   BirdHazard,
@@ -24,15 +24,16 @@ import {
   EmberHazard,
   IcicleDrop,
   WebTrap,
-} from './entities.js';
-import { createBossForCount } from './bosses.js';
+  drawYorkie,
+} from './entities.js?v=3';
+import { createBossForCount } from './bosses.js?v=3';
 import {
   Submarine,
   SharkHazard,
   DepthChargeHazard,
   RockPillar,
   getCaveBounds,
-} from './submarine.js';
+} from './submarine.js?v=3';
 import {
   getAuthSession,
   setAuthSession,
@@ -42,7 +43,7 @@ import {
   notifyRunStart,
   sendHeartbeat,
   syncProgress,
-} from './api.js';
+} from './api.js?v=3';
 
 const PIXELS_PER_METER = 18;
 
@@ -317,7 +318,8 @@ class Game {
 
   startRun() {
     const stats = computeStats(this.save);
-    this.balloon = new Balloon(180, this.height * 0.42, stats);
+    this.balloon = new Balloon(180, this._getGroundY(180) - 56, stats);
+    this.balloon.hasPilot = false;
     this.cameraX = 0;
     this.distanceMeters = 0;
     this.runCoins = 0;
@@ -330,7 +332,8 @@ class Game {
     this.bossCount = 0;
     this.nextBossMeter = 500;
     this.bossFuelTimer = 0;
-    this.phase = 'flight';
+    this.phase = 'intro';
+    this.introTimer = 0;
     this.landingPad = null;
     this.sub = null;
     this.sharks = [];
@@ -612,6 +615,10 @@ class Game {
       padStatus.textContent = 'Tangentbord';
     }
 
+    if (this.phase === 'intro') {
+      this._updateIntro(dt);
+      return;
+    }
     if (this.phase === 'underwater') {
       this._updateUnderwater(dt, ctrl);
       return;
@@ -1198,6 +1205,22 @@ class Game {
     document.getElementById('hud-mission').textContent = `🎯 ${activeM.label} (${Math.min(curP, activeM.target)}/${activeM.target})`;
   }
 
+  _updateIntro(dt) {
+    const b = this.balloon;
+    const stats = b.stats;
+    this.introTimer += dt;
+    b.burnerActive = this.introTimer > 0.95;
+
+    if (this.introTimer >= 1.35) {
+      b.hasPilot = true;
+      b.vy = -125;
+      this.phase = 'flight';
+      sfx.playFuel();
+      this.floatingTexts.push(new FloatingText(b.x, b.y - 48, '🐾 Voff! Nu flyger vi!', '#ffe88a'));
+    }
+    this._syncStatusAndHud(b, stats);
+  }
+
   _updateUnderwater(dt, ctrl) {
     const b = this.balloon;
     const stats = b.stats;
@@ -1675,7 +1698,29 @@ class Game {
       ctx.restore();
     }
 
-    // Launch sequence: surfaced sub + pilot arcing up into balloon basket!
+    // Intro scene: Bella trots across the meadow and hops into the balloon basket!
+    if (this.phase === 'intro' && this.balloon) {
+      const b = this.balloon;
+      const groundY = this._getGroundY(b.x);
+      const t = Math.min(1, this.introTimer / 1.35);
+      let bx, by, tilt = 0;
+      if (t < 0.48) {
+        const walkT = t / 0.48;
+        bx = 42 + (b.x - 42 - 38) * walkT;
+        by = groundY - 14 - Math.abs(Math.sin(walkT * Math.PI * 3)) * 8;
+        tilt = Math.sin(walkT * Math.PI * 3) * 0.08;
+      } else {
+        const jumpT = (t - 0.48) / 0.52;
+        const startX = b.x - 38;
+        const startY = groundY - 14;
+        bx = startX + (b.x - startX) * jumpT;
+        by = startY + (b.y + 34 - startY) * jumpT - Math.sin(jumpT * Math.PI) * 52;
+        tilt = -0.25 + jumpT * 0.35;
+      }
+      drawYorkie(ctx, bx, by, this.time, { scale: 1.2, scarf: true, tilt });
+    }
+
+    // Launch sequence: surfaced sub + Bella (cartoon Yorkie) arcing up into balloon basket!
     if (this.phase === 'launch' && this.balloon) {
       const t = Math.min(1, this.launchTimer / 1.7);
       const subX = this.balloon.x - 75;
@@ -1686,49 +1731,14 @@ class Game {
       const surfSub = new Submarine(subX, subY);
       surfSub.draw(ctx, this.time);
 
-      // Stick-figure pilot ("streckgubbe") arcing from sub hatch into balloon basket
+      // Bella arcing from sub hatch into balloon basket
       const px = subX + (this.balloon.x - subX) * t;
       const py = subY + (this.balloon.y + 38 - subY) * t - Math.sin(t * Math.PI) * 105;
-      const kick = Math.sin(this.time * 22) * 7;
-
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate((1 - t) * -0.25);
-
-      // Fluttering red yarn scarf
-      ctx.strokeStyle = '#d95d47';
-      ctx.lineWidth = 3.5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(0, -4);
-      ctx.quadraticCurveTo(-12, -2 + kick * 0.5, -20, 4 - kick * 0.4);
-      ctx.stroke();
-
-      // Stick body, arms & kicking legs
-      ctx.strokeStyle = '#2c221c';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      // Torso
-      ctx.moveTo(0, -5);
-      ctx.lineTo(0, 10);
-      // Waving arms
-      ctx.moveTo(-11, -9 - kick * 0.5);
-      ctx.lineTo(0, -1);
-      ctx.lineTo(11, -10 + kick * 0.5);
-      // Kicking legs
-      ctx.moveTo(0, 10);
-      ctx.lineTo(-7, 21 + kick * 0.6);
-      ctx.moveTo(0, 10);
-      ctx.lineTo(7, 21 - kick * 0.6);
-      ctx.stroke();
-
-      // Head
-      ctx.beginPath();
-      ctx.arc(0, -12, 6.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#fff5e0';
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+      drawYorkie(ctx, px, py, this.time, {
+        scale: 1.25,
+        scarf: true,
+        tilt: (1 - t) * -0.25,
+      });
       ctx.restore();
     }
 

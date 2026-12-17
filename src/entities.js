@@ -1,5 +1,129 @@
 import { drawStitchedStroke } from './textures.js';
 
+// Cartoon Yorkshire Terrier ("Bella") in chalky/felt style
+export function drawYorkie(ctx, x, y, time, opts = {}) {
+  const { scale = 1, headOnly = false, scarf = false, tilt = 0 } = opts;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.rotate(tilt);
+
+  const wag = Math.sin(time * 18) * 0.35;
+  const earFlop = Math.sin(time * 14) * 2;
+
+  if (!headOnly) {
+    // Wagging tail
+    ctx.save();
+    ctx.translate(-11, 2);
+    ctx.rotate(-0.6 + wag);
+    ctx.strokeStyle = '#3b424d';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-8, -7);
+    ctx.stroke();
+    ctx.restore();
+
+    // Fluttering red yarn scarf when flying!
+    if (scarf) {
+      ctx.strokeStyle = '#d95d47';
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(2, -3);
+      ctx.quadraticCurveTo(-11, -1 + earFlop, -20, 4 - earFlop * 0.7);
+      ctx.stroke();
+    }
+
+    // Steel-blue/charcoal fluffy Yorkie body
+    ctx.beginPath();
+    ctx.ellipse(-2, 4, 11, 7.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#47505c';
+    ctx.fill();
+    ctx.strokeStyle = '#262b33';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Little golden-tan paws
+    ctx.fillStyle = '#d9a45b';
+    ctx.strokeStyle = '#4a3318';
+    ctx.lineWidth = 1.6;
+    [[-8, 10], [-2, 11], [5, 10], [10, 9]].forEach(([px, py], i) => {
+      const kick = scarf ? Math.sin(time * 22 + i * 1.5) * 2.5 : 0;
+      ctx.beginPath();
+      ctx.ellipse(px, py + kick, 3, 2.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+  }
+
+  // Head
+  const hx = headOnly ? 0 : 7;
+  const hy = headOnly ? 0 : -5;
+  ctx.save();
+  ctx.translate(hx, hy);
+
+  // Perky Yorkie ears (steel-grey & tan)
+  [[-6, -7, -1], [6, -7, 1]].forEach(([ex, ey, dir]) => {
+    ctx.beginPath();
+    ctx.moveTo(ex - 3 * dir, ey + 2);
+    ctx.lineTo(ex + 2 * dir, ey - 9 + (scarf ? earFlop * 0.5 : 0));
+    ctx.lineTo(ex + 5 * dir, ey + 3);
+    ctx.closePath();
+    ctx.fillStyle = '#535c68';
+    ctx.fill();
+    ctx.strokeStyle = '#262b33';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  });
+
+  // Fluffy golden-tan face
+  ctx.beginPath();
+  ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#e0ad63';
+  ctx.fill();
+  ctx.strokeStyle = '#4a3318';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Cute little red Yorkie bow on top of head
+  ctx.fillStyle = '#d95d47';
+  ctx.beginPath();
+  ctx.arc(-2, -8, 2.5, 0, Math.PI * 2);
+  ctx.arc(2, -8, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Shiny dark eyes
+  ctx.fillStyle = '#1f1916';
+  ctx.beginPath();
+  ctx.arc(-3, -1, 1.7, 0, Math.PI * 2);
+  ctx.arc(3, -1, 1.7, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eye sparkles
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(-3.5, -1.6, 0.6, 0, Math.PI * 2);
+  ctx.arc(2.5, -1.6, 0.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Little black button nose
+  ctx.fillStyle = '#1f1916';
+  ctx.beginPath();
+  ctx.ellipse(0, 1.8, 2, 1.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Happy pink tongue
+  ctx.fillStyle = '#f28599';
+  ctx.beginPath();
+  ctx.arc(0, 4.3, 1.7, 0, Math.PI);
+  ctx.fill();
+
+  ctx.restore();
+  ctx.restore();
+}
+
 export class Balloon {
   constructor(x, y, stats) {
     this.x = x;
@@ -17,6 +141,7 @@ export class Balloon {
     this.invulnTimer = 0;
     this.leakTimer = 0;
     this.patchPulse = 0;
+    this.hasPilot = true;
   }
 
   getEnvelopeCenter() {
@@ -65,6 +190,11 @@ export class Balloon {
       ctx.fillStyle = '#ffe588';
       ctx.fill();
       ctx.restore();
+    }
+
+    // Bella peeking happily out of the basket!
+    if (this.hasPilot) {
+      drawYorkie(ctx, 0, 31, time, { scale: 0.92, headOnly: true });
     }
 
     // Crocheted / knitted basket
