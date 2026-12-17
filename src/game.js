@@ -27,6 +27,12 @@ import {
 } from './entities.js';
 import { createBossForCount } from './bosses.js';
 import {
+  Submarine,
+  SharkHazard,
+  DepthChargeHazard,
+  RockPillar,
+} from './submarine.js';
+import {
   getAuthSession,
   setAuthSession,
   fetchLeaderboard,
@@ -85,6 +91,17 @@ class Game {
     this.bossCount = 0;
     this.nextBossMeter = 500;
     this.bossFuelTimer = 0;
+    this.phase = 'flight'; // 'flight' | 'landing' | 'underwater' | 'launch'
+    this.landingPad = null;
+    this.sub = null;
+    this.sharks = [];
+    this.depthCharges = [];
+    this.rocks = [];
+    this.subDistance = 0;
+    this.subTarget = 220;
+    this.nextSubHazardX = 0;
+    this.nextSubCoinX = 0;
+    this.launchTimer = 0;
     this.time = 0;
     this.lastFrame = performance.now();
 
@@ -287,6 +304,15 @@ class Game {
     this.bossCount = 0;
     this.nextBossMeter = 500;
     this.bossFuelTimer = 0;
+    this.phase = 'flight';
+    this.landingPad = null;
+    this.sub = null;
+    this.sharks = [];
+    this.depthCharges = [];
+    this.rocks = [];
+    this.subDistance = 0;
+    this.subTarget = 220;
+    this.launchTimer = 0;
 
     this.birds = [];
     this.hawks = [];
@@ -551,11 +577,20 @@ class Game {
       padStatus.textContent = 'Tangentbord';
     }
 
+    if (this.phase === 'underwater') {
+      this._updateUnderwater(dt, ctrl);
+      return;
+    }
+    if (this.phase === 'launch') {
+      this._updateLaunch(dt);
+      return;
+    }
+
     // Classic arcade side-scroller: camera scrolls steadily, balloon moves freely left/right on screen
     if (this.slowTimer > 0) this.slowTimer = Math.max(0, this.slowTimer - dt);
     const slowMult = this.slowTimer > 0 ? 0.42 : 1;
 
-    // Lock camera scrolling during boss fights!
+    // Lock camera scrolling during boss fights and landing!
     if (this.activeBoss) {
       // Emergency fuel drop during boss fights so you don't run dry
       this.bossFuelTimer += dt;
@@ -564,7 +599,7 @@ class Game {
         const fx = this.cameraX + 120 + Math.random() * (this.width - 240);
         this.fuels.push(new FuelPickup(fx, 110 + Math.random() * (this.height * 0.4)));
       }
-    } else if (this.distanceMeters >= this.nextBossMeter) {
+    } else if (this.phase === 'flight' && this.distanceMeters >= this.nextBossMeter) {
       // Trigger new Boss encounter!
       this.activeBoss = createBossForCount(
         this.bossCount,
@@ -577,7 +612,7 @@ class Game {
       this._setStatus(`⚠️ BOSS: ${this.activeBoss.name}!`);
     }
 
-    const scrollSpeed = this.activeBoss ? 0 : stats.baseSpeed;
+    const scrollSpeed = (this.activeBoss || this.phase === 'landing') ? 0 : stats.baseSpeed;
     const moveSpeed = stats.steerSpeed * slowMult;
     const targetSteerVx = ctrl.x * moveSpeed;
     b.steerVx = (b.steerVx || 0) + (targetSteerVx - (b.steerVx || 0)) * Math.min(1, dt * 8.5);
@@ -677,21 +712,46 @@ class Game {
     }
     this.distanceMeters = Math.max(0, this.cameraX / PIXELS_PER_METER);
 
-    // Ground collision check
-    const groundY = this._getGroundY(b.x);
-    if (b.y + 52 >= groundY) {
-      if (b.fuel <= 0) {
-        this._endRun('BRÄNSLET TOG SLUT');
+    // Ground or Landing Pad collision check
+    if (this.phase === 'landing' && this.landingPad) {
+      const pad = this.landingPad;
+      this._setStatus('⚓ Landa ballongen på bryggan vid ubåten!');
+      if (b.y + 52 >= pad.y - 6 && Math.abs(b.x - pad.x) < pad.width * 0.55) {
+        // Landed on dock -> hop into submarine!
+        this.phase = 'underwater';
+        this.sub = new Submarine(this.cameraX + 170, this.height * 0.45);
+        this.subDistance = 0;
+        this.subTarget = 200 + this.bossCount * 35;
+        this.sharks = [];
+        this.depthCharges = [];
+        this.rocks = [];
+        this.coins = [];
+        this.fuels = [];
+        this.nextSubHazardX = this.cameraX + this.width + 60;
+        this.nextSubCoinX = this.cameraX + this.width + 140;
+        sfx.playUpgrade();
+        this._setStatus('🚤 Under ytan! Akta hajar, sjunkbomber & klippor!');
         return;
+      } else if (b.y + 52 >= this.height - 50) {
+        b.y = this.height - 102;
+        b.vy = -125;
       }
-      b.y = groundY - 52;
-      if (b.vy > 40) {
-        b.hp = Math.max(0, b.hp - 18 * stats.damageMult);
-        b.vy = -120;
-        sfx.playHit();
-        this._spawnParticles(b.x, groundY - 6, '#82a86e', 10, 90);
-      } else {
-        b.vy = -45;
+    } else {
+      const groundY = this._getGroundY(b.x);
+      if (b.y + 52 >= groundY) {
+        if (b.fuel <= 0) {
+          this._endRun('BRÄNSLET TOG SLUT');
+          return;
+        }
+        b.y = groundY - 52;
+        if (b.vy > 40) {
+          b.hp = Math.max(0, b.hp - 18 * stats.damageMult);
+          b.vy = -120;
+          sfx.playHit();
+          this._spawnParticles(b.x, groundY - 6, '#82a86e', 10, 90);
+        } else {
+          b.vy = -45;
+        }
       }
     }
 
@@ -998,7 +1058,7 @@ class Game {
         ? 'Hoppa på eller knuffa undan!'
         : 'Akta taggarna — vänta!';
 
-      // Boss defeated!
+      // Boss defeated! -> Transition to Landing Pad & Submarine Run
       if (boss.defeated) {
         const reward = Math.round((45 + this.bossCount * 25) * stats.coinBonusMult);
         this.runCoins += reward;
@@ -1009,13 +1069,31 @@ class Game {
         this.activeBoss = null;
         document.getElementById('boss-hud').classList.add('hidden');
         sfx.playUpgrade();
-        this._setStatus(`🏆 Boss besegrad! +${reward} 🧶, +25 tyg & +35% bränsle!`);
+
+        // Clear sky hazards & spawn coastal landing dock
+        this.birds = [];
+        this.hawks = [];
+        this.weatherZones = [];
+        this.thistles = [];
+        this.lightnings = [];
+        this.windGusts = [];
+        this.embers = [];
+        this.icicles = [];
+        this.webs = [];
+
+        this.phase = 'landing';
+        this.landingPad = {
+          x: this.cameraX + this.width * 0.72,
+          y: this.height - 64,
+          width: 140,
+        };
+        this._setStatus(`🏆 Boss besegrad (+${reward} 🧶)! Landa på bryggan!`);
         this.floatingTexts.push(new FloatingText(boss.x, boss.y - 30, `🏆 +${reward} 🧶`, '#ffe88a'));
         this._spawnParticles(boss.x, boss.y, '#ffe07d', 28, 180);
       }
     }
 
-    if (!this.activeBoss) {
+    if (!this.activeBoss && this.phase === 'flight') {
       this._updateSpawners();
     }
 
@@ -1025,9 +1103,13 @@ class Game {
       return;
     }
 
-    // Status banner timer
+    // Status & HUD update
+    this._syncStatusAndHud(b, stats);
+  }
+
+  _syncStatusAndHud(b, stats) {
     if (this.statusTimer > 0) {
-      this.statusTimer -= dt;
+      this.statusTimer -= 0.016;
       const banner = document.getElementById('status-banner');
       banner.textContent = this.statusMessage;
       banner.classList.remove('hidden');
@@ -1035,7 +1117,6 @@ class Game {
       document.getElementById('status-banner').classList.add('hidden');
     }
 
-    // Update HUD
     const fuelPct = Math.max(0, Math.min(100, (b.fuel / stats.maxFuel) * 100));
     const hpPct = Math.max(0, Math.min(100, (b.hp / stats.maxHp) * 100));
     document.getElementById('fuel-bar').style.width = `${fuelPct}%`;
@@ -1061,6 +1142,182 @@ class Game {
     else if (activeM.type === 'fuels') curP = this.runFuels;
     else if (activeM.type === 'combo') curP = this.maxCombo;
     document.getElementById('hud-mission').textContent = `🎯 ${activeM.label} (${Math.min(curP, activeM.target)}/${activeM.target})`;
+  }
+
+  _updateUnderwater(dt, ctrl) {
+    const b = this.balloon;
+    const stats = b.stats;
+    const sub = this.sub;
+    const subScroll = 175 + this.bossCount * 15;
+
+    this.cameraX += subScroll * dt;
+    const deltaMeters = (subScroll * dt) / PIXELS_PER_METER;
+    this.subDistance += deltaMeters;
+    this.distanceMeters += deltaMeters;
+
+    if (b.invulnTimer > 0) b.invulnTimer = Math.max(0, b.invulnTimer - dt);
+
+    // Move submarine freely in 4 directions
+    const moveX = ctrl.x * (215 + (this.save.levels.basket || 0) * 3);
+    const moveY = ctrl.y * 235;
+    sub.vx += (moveX - sub.vx) * Math.min(1, dt * 8);
+    sub.vy += (moveY - sub.vy) * Math.min(1, dt * 8);
+
+    sub.x += (subScroll + sub.vx) * dt;
+    sub.y += sub.vy * dt;
+    sub.tilt = Math.max(-0.22, Math.min(0.22, sub.vy * 0.001));
+
+    const minX = this.cameraX + 60;
+    const maxX = this.cameraX + this.width - 70;
+    sub.x = Math.max(minX, Math.min(maxX, sub.x));
+    sub.y = Math.max(72, Math.min(this.height - 56, sub.y));
+
+    if (Math.random() < 0.35) {
+      this._spawnParticles(sub.x - 36, sub.y, 'rgba(210, 245, 255, 0.75)', 1, 25);
+    }
+
+    // Spawn underwater hazards (Sharks, Depth Charges, Rocks)
+    const spawnX = this.cameraX + this.width + 120;
+    if (spawnX >= this.nextSubHazardX) {
+      const roll = Math.random();
+      if (roll < 0.38) {
+        const sy = 95 + Math.random() * (this.height - 190);
+        this.sharks.push(new SharkHazard(spawnX, sy, 155 + this.bossCount * 22));
+      } else if (roll < 0.68) {
+        const dx = this.cameraX + this.width * (0.45 + Math.random() * 0.55);
+        this.depthCharges.push(new DepthChargeHazard(dx, 35, 58 + this.bossCount * 8));
+      } else {
+        const fromTop = Math.random() < 0.45;
+        const rh = 110 + Math.random() * (this.height * 0.28);
+        this.rocks.push(new RockPillar(spawnX, 65 + Math.random() * 35, rh, fromTop, this.height));
+      }
+      this.nextSubHazardX = spawnX + Math.max(120, 210 - this.bossCount * 15) + Math.random() * 110;
+    }
+
+    if (spawnX >= this.nextSubCoinX) {
+      const cy = 95 + Math.random() * (this.height - 200);
+      for (let i = 0; i < 4; i++) {
+        this.coins.push(new CoinPickup(spawnX + i * 36, cy + Math.sin(i) * 14));
+      }
+      this.nextSubCoinX = spawnX + 260 + Math.random() * 180;
+    }
+
+    // Update & collide sharks
+    for (const s of this.sharks) {
+      s.update(dt, this.time);
+      if (!s.hit && b.invulnTimer <= 0 && Math.hypot(s.x - sub.x, s.y - sub.y) < s.radius + sub.radius - 4) {
+        s.hit = true;
+        b.hp = Math.max(0, b.hp - Math.round(22 * stats.damageMult));
+        b.invulnTimer = 0.85;
+        sfx.playHit();
+        this._setStatus('🦈 Haj bet till ubåten!');
+        this._spawnParticles(s.x, s.y, '#eef4f8', 12, 110);
+      }
+    }
+
+    // Update & collide depth charges
+    for (const dc of this.depthCharges) {
+      dc.update(dt);
+      if (!dc.hit && b.invulnTimer <= 0 && Math.hypot(dc.x - sub.x, dc.y - sub.y) < dc.radius + sub.radius - 4) {
+        dc.hit = true;
+        b.hp = Math.max(0, b.hp - Math.round(28 * stats.damageMult));
+        b.invulnTimer = 0.9;
+        sfx.playHit();
+        this._setStatus('💣 Sjunkbomb exploderade!');
+        this._spawnParticles(dc.x, dc.y, '#ff8847', 18, 150);
+      }
+    }
+
+    // Collide underwater rocks
+    for (const r of this.rocks) {
+      if (b.invulnTimer <= 0 && r.collides(sub.x, sub.y, sub.radius)) {
+        b.hp = Math.max(0, b.hp - Math.round(20 * stats.damageMult));
+        b.invulnTimer = 0.85;
+        sfx.playHit();
+        this._setStatus('🪨 Krockade med undervattensklippa!');
+        this._spawnParticles(sub.x, sub.y, '#9bbec2', 10, 95);
+      }
+    }
+
+    // Collect underwater coins
+    for (const coin of this.coins) {
+      if (!coin.collected) {
+        const dist = Math.hypot(coin.x - sub.x, coin.y - sub.y);
+        if (dist < coin.radius + sub.radius + 10 + stats.magnetRange) {
+          coin.collected = true;
+          const gained = Math.max(1, Math.round(stats.coinBonusMult));
+          this.runCoins += gained;
+          sfx.playCoin();
+          this.floatingTexts.push(new FloatingText(coin.x, coin.y - 10, `+${gained} 🧶`, '#ffe88a'));
+        }
+      }
+    }
+
+    // Particles & floating texts
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) this.particles.splice(i, 1);
+    }
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      this.floatingTexts[i].update(dt);
+      if (this.floatingTexts[i].life <= 0) this.floatingTexts.splice(i, 1);
+    }
+
+    // Prune
+    const pruneLeft = this.cameraX - 240;
+    this.sharks = this.sharks.filter((o) => o.x > pruneLeft && !o.hit);
+    this.depthCharges = this.depthCharges.filter((o) => o.x > pruneLeft && o.y < this.height + 40 && !o.hit);
+    this.rocks = this.rocks.filter((o) => o.x + o.width / 2 > pruneLeft);
+    this.coins = this.coins.filter((o) => o.x > pruneLeft && !o.collected);
+
+    if (b.hp <= 0) {
+      this._endRun('UBÅTEN SKADADES');
+      return;
+    }
+
+    // Finished underwater stretch -> Launch back into balloon!
+    if (this.subDistance >= this.subTarget) {
+      this.phase = 'launch';
+      this.launchTimer = 0;
+      b.x = this.cameraX + this.width * 0.45;
+      b.y = this.height * 0.30;
+      b.vy = 0;
+      b.steerVx = 0;
+      sfx.playFuel();
+      this._setStatus('🚀 Uppskjutning tillbaka till ballongkorgen!');
+    }
+
+    document.getElementById('biome-name').textContent = `🌊 Ubåt (${Math.floor(this.subDistance)}/${this.subTarget} m)`;
+    this._syncStatusAndHud(b, stats);
+  }
+
+  _updateLaunch(dt) {
+    const b = this.balloon;
+    const stats = b.stats;
+    this.launchTimer += dt;
+
+    if (this.launchTimer >= 1.7) {
+      const bonus = Math.round(35 * stats.coinBonusMult);
+      this.runCoins += bonus;
+      b.hp = Math.min(stats.maxHp, b.hp + 20);
+      b.fuel = Math.min(stats.maxFuel, b.fuel + stats.maxFuel * 0.35);
+      this.phase = 'flight';
+      this.landingPad = null;
+      this.sub = null;
+      this.sharks = [];
+      this.depthCharges = [];
+      this.rocks = [];
+      this.coins = [];
+      this.nextHazardX = this.cameraX + this.width + 180;
+      sfx.playUpgrade();
+      this._setStatus(`🎈 Tillbaka i ballongen! +${bonus} 🧶 & +35% bränsle!`);
+      this.floatingTexts.push(new FloatingText(b.x, b.y - 50, `🎈 +${bonus} 🧶`, '#ffe88a'));
+    }
+
+    this._syncStatusAndHud(b, stats);
   }
 
   _drawParallaxHill(ctx, parallax, baseY, amp1, freq1, amp2, freq2, fill, stitchColor) {
@@ -1095,12 +1352,90 @@ class Game {
     ctx.restore();
   }
 
+  _drawUnderwaterScene(ctx) {
+    // Deep teal-to-indigo crocheted felt underwater backdrop
+    const seaGrad = ctx.createLinearGradient(0, 0, 0, this.height);
+    seaGrad.addColorStop(0, '#4d9aa6');
+    seaGrad.addColorStop(0.55, '#2b6777');
+    seaGrad.addColorStop(1, '#193d4a');
+    ctx.fillStyle = seaGrad;
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    // Chalky sunbeams from water surface
+    ctx.save();
+    for (let i = 0; i < 4; i++) {
+      const bx = this.width * (0.15 + i * 0.24) + Math.sin(this.time * 0.6 + i) * 20;
+      ctx.fillStyle = 'rgba(205, 248, 255, 0.08)';
+      ctx.beginPath();
+      ctx.moveTo(bx - 30, 0);
+      ctx.lineTo(bx + 30, 0);
+      ctx.lineTo(bx + 90, this.height);
+      ctx.lineTo(bx - 50, this.height);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Wavy water surface line at top
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    for (let x = 0; x <= this.width; x += 24) {
+      ctx.lineTo(x, 38 + Math.sin(x * 0.025 + this.time * 3) * 6);
+    }
+    ctx.lineTo(this.width, 0);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(220, 246, 252, 0.35)';
+    ctx.fill();
+    ctx.restore();
+
+    // Seabed & swaying felt kelp
+    this._drawParallaxHill(ctx, 0.7, this.height - 42, 16, 0.004, 8, 0.009, '#2a4a45', 'rgba(170, 225, 210, 0.35)');
+
+    ctx.save();
+    ctx.translate(-this.cameraX, 0);
+
+    for (const r of this.rocks) r.draw(ctx, this.feltPattern);
+    for (const coin of this.coins) coin.draw(ctx, this.time);
+    for (const dc of this.depthCharges) dc.draw(ctx, this.time);
+    for (const s of this.sharks) s.draw(ctx, this.time);
+    if (this.sub) this.sub.draw(ctx, this.time);
+    for (const ft of this.floatingTexts) ft.draw(ctx);
+
+    for (const p of this.particles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+
+    if (this.feltPattern) {
+      ctx.save();
+      ctx.fillStyle = this.feltPattern;
+      ctx.fillRect(0, 0, this.width, this.height);
+      ctx.restore();
+    }
+  }
+
   _drawScene() {
     const ctx = this.ctx;
+
+    if (this.state === 'playing' && this.phase === 'underwater') {
+      this._drawUnderwaterScene(ctx);
+      return;
+    }
+
     const biome = getBiomeState(this.distanceMeters);
 
-    if (this.state === 'playing') {
+    if (this.state === 'playing' && this.phase !== 'landing') {
       document.getElementById('biome-name').textContent = biome.name;
+    } else if (this.state === 'playing' && this.phase === 'landing') {
+      document.getElementById('biome-name').textContent = '⚓ Hamnviken';
     }
 
     // Sky gradient
@@ -1184,6 +1519,66 @@ class Game {
     // World space entities
     ctx.save();
     ctx.translate(-this.cameraX, 0);
+
+    // Landing cove water, dock & waiting yellow submarine
+    if (this.phase === 'landing' && this.landingPad) {
+      const pad = this.landingPad;
+      ctx.save();
+      // Felt water strip around dock
+      ctx.fillStyle = '#4d9aa6';
+      ctx.fillRect(this.cameraX, this.height - 56, this.width, 56);
+      // Wooden stitched landing dock
+      ctx.fillStyle = '#b98552';
+      ctx.strokeStyle = '#4a3321';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(pad.x - pad.width / 2, pad.y, pad.width, 18, 5);
+      ctx.fill();
+      ctx.stroke();
+      drawStitchedStroke(ctx, '#fff3d6', 2, [6, 4]);
+
+      // Pulsing landing target arrow above dock
+      const bob = Math.sin(this.time * 5) * 7;
+      ctx.fillStyle = '#ffe57f';
+      ctx.strokeStyle = '#5c4114';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(pad.x - 14, pad.y - 36 + bob);
+      ctx.lineTo(pad.x + 14, pad.y - 36 + bob);
+      ctx.lineTo(pad.x, pad.y - 16 + bob);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Waiting submarine bobbing next to dock
+      const mooredSub = new Submarine(pad.x + 95, this.height - 44 + Math.sin(this.time * 2.5) * 4);
+      mooredSub.draw(ctx, this.time);
+      ctx.restore();
+    }
+
+    // Launch sequence: surfaced sub + pilot arcing up into balloon basket!
+    if (this.phase === 'launch' && this.balloon) {
+      const t = Math.min(1, this.launchTimer / 1.7);
+      const subX = this.balloon.x - 75;
+      const subY = this.height - 54;
+      ctx.save();
+      ctx.fillStyle = '#4d9aa6';
+      ctx.fillRect(this.cameraX, this.height - 56, this.width, 56);
+      const surfSub = new Submarine(subX, subY);
+      surfSub.draw(ctx, this.time);
+
+      // Pilot arcing from sub hatch into balloon basket
+      const px = subX + (this.balloon.x - subX) * t;
+      const py = subY + (this.balloon.y + 38 - subY) * t - Math.sin(t * Math.PI) * 95;
+      ctx.beginPath();
+      ctx.arc(px, py, 9, 0, Math.PI * 2);
+      ctx.fillStyle = '#d95d47';
+      ctx.fill();
+      ctx.strokeStyle = '#3b241c';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     for (const wz of this.weatherZones) wz.draw(ctx, this.time);
     for (const wg of this.windGusts) wg.draw(ctx, this.time);
