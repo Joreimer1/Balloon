@@ -443,7 +443,7 @@ export class PacManStage {
           this.eatenCount += 1;
           game.runCoins += p.power ? 5 : 1;
           if (p.power) {
-            this.powerTimer = 5.0;
+            this.powerTimer = 3.8;
             sfx.playUpgrade();
           } else {
             sfx.playCoin();
@@ -452,32 +452,76 @@ export class PacManStage {
       }
     }
 
-    // Move ghost cats
-    const gSpd = this.powerTimer > 0 ? 85 : 148;
-    for (const g of this.ghosts) {
+    // Smart intersection-chasing ghost cats!
+    const gSpd = this.powerTimer > 0 ? 85 : 155;
+    for (let gi = 0; gi < this.ghosts.length; gi++) {
+      const g = this.ghosts[gi];
+      const curC = Math.floor(g.x / this.cell);
+      const curR = Math.floor(g.y / this.cell);
+      const centerX = curC * this.cell + this.cell / 2;
+      const centerY = curR * this.cell + this.cell / 2;
+      const nearCenter = Math.hypot(g.x - centerX, g.y - centerY) < gSpd * dt * 1.1;
+
       const gx = g.x + g.vx * gSpd * dt;
       const gy = g.y + g.vy * gSpd * dt;
-      if (!this._isWall(gx, gy)) {
-        g.x = gx;
-        g.y = gy;
-      } else {
+      const blocked = this._isWall(gx, gy);
+
+      if (nearCenter || blocked) {
+        if (blocked) {
+          g.x = centerX;
+          g.y = centerY;
+        }
         const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-        const pick = dirs[Math.floor(Math.random() * dirs.length)];
-        g.vx = pick[0];
-        g.vy = pick[1];
+        const valid = dirs.filter(([dx, dy]) => {
+          const nc = curC + dx;
+          const nr = curR + dy;
+          if (nr < 0 || nr >= this.rows || nc < 0 || nc >= this.cols) return false;
+          return this.map[nr][nc] !== '#';
+        });
+        const noReverse = valid.filter(([dx, dy]) => !(dx === -g.vx && dy === -g.vy));
+        const choices = noReverse.length > 0 ? noReverse : valid;
+
+        if (choices.length > 0 && (blocked || !g.lastCell || g.lastCell !== `${curC},${curR}`)) {
+          g.lastCell = `${curC},${curR}`;
+          // 80% chase Bella (or flee if scared), 20% spread out
+          if (Math.random() < 0.8) {
+            choices.sort((a, b) => {
+              const da = Math.hypot((curC + a[0]) * this.cell + this.cell / 2 - this.px, (curR + a[1]) * this.cell + this.cell / 2 - this.py);
+              const db = Math.hypot((curC + b[0]) * this.cell + this.cell / 2 - this.px, (curR + b[1]) * this.cell + this.cell / 2 - this.py);
+              return this.powerTimer > 0 ? db - da : da - db;
+            });
+            g.vx = choices[0][0];
+            g.vy = choices[0][1];
+          } else {
+            const pick = choices[Math.floor(Math.random() * choices.length)];
+            g.vx = pick[0];
+            g.vy = pick[1];
+          }
+        }
+      }
+
+      const nxG = g.x + g.vx * gSpd * dt;
+      const nyG = g.y + g.vy * gSpd * dt;
+      if (!this._isWall(nxG, nyG)) {
+        g.x = nxG;
+        g.y = nyG;
       }
 
       if (Math.hypot(this.px - g.x, this.py - g.y) < this.cell * 0.55) {
         if (this.powerTimer > 0) {
           g.x = 6 * this.cell + this.cell / 2;
           g.y = 3 * this.cell + this.cell / 2;
+          g.lastCell = null;
           game.runCoins += 8;
           sfx.playUpgrade();
         } else if (this.balloon.invulnTimer <= 0) {
-          this.balloon.hp = Math.max(0, this.balloon.hp - Math.round(18 * this.balloon.stats.damageMult));
-          this.balloon.invulnTimer = 0.95;
+          this.balloon.hp = Math.max(0, this.balloon.hp - Math.round(30 * this.balloon.stats.damageMult));
+          this.balloon.invulnTimer = 1.1;
+          // Respawn Bella at maze start so you can't just tank through ghosts!
+          this.px = 6 * this.cell + this.cell / 2;
+          this.py = 7 * this.cell + this.cell / 2;
           sfx.playHit();
-          game._setStatus('👻 Spökkatt nafsade Bella!');
+          game._setStatus('👻 Spökkatt fångade Bella!');
         }
       }
     }
