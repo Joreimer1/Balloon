@@ -23,7 +23,7 @@ export class BaseBoss {
   takeDamage(amount, pushVx = 0, pushVy = 0) {
     if (this.hurtTimer > 0 || this.defeated) return false;
     this.hp = Math.max(0, this.hp - amount);
-    this.hurtTimer = 0.45;
+    this.hurtTimer = 0.65;
     this.vx += pushVx;
     this.vy += pushVy;
     if (this.hp <= 0) {
@@ -40,7 +40,7 @@ export class BaseBoss {
 // Boss 1: Giant Crowned Bird — dashes horizontally and fires feather-birds
 export class GiantBirdBoss extends BaseBoss {
   constructor(x, y, tier) {
-    const maxHp = 4 + (tier - 1) * 3;
+    const maxHp = 6 + (tier - 1) * 3;
     super(x, y, tier, tier > 1 ? `Kung Kråka Mk.${tier}` : 'Kung Kråka', maxHp);
     this.radius = 50;
     this.state = 'patrol'; // 'patrol' | 'telegraph' | 'dash' | 'recover'
@@ -212,7 +212,7 @@ export class GiantBirdBoss extends BaseBoss {
 // Boss 2: Storm Golem — hovers, drops hail & lightning, vulnerable to stomps & wall-pushes
 export class StormGolemBoss extends BaseBoss {
   constructor(x, y, tier) {
-    const maxHp = 5 + (tier - 1) * 3;
+    const maxHp = 7 + (tier - 1) * 3;
     super(x, y, tier, tier > 1 ? `Stormjätten Mk.${tier}` : 'Stormjätten', maxHp);
     this.radius = 54;
     this.attackTimer = 1.8;
@@ -331,7 +331,7 @@ export class StormGolemBoss extends BaseBoss {
 // Boss 3: Spiky Thistle King — alternates spiky/vulnerable states & bounces
 export class SpikyKingBoss extends BaseBoss {
   constructor(x, y, tier) {
-    const maxHp = 6 + (tier - 1) * 3;
+    const maxHp = 8 + (tier - 1) * 3;
     super(x, y, tier, tier > 1 ? `Tistelkungen Mk.${tier}` : 'Tistelkungen', maxHp);
     this.radius = 48;
     this.spiky = true;
@@ -448,7 +448,7 @@ export class SpikyKingBoss extends BaseBoss {
 // Boss 4: Paper Dragon — undulating multi-segment felt dragon sweeping in figure-8s
 export class PaperDragonBoss extends BaseBoss {
   constructor(x, y) {
-    super(x, y, 1, 'Pappersdraken', 7);
+    super(x, y, 1, 'Pappersdraken', 9);
     this.radius = 44;
     this.t = 0;
     this.segments = Array.from({ length: 6 }, (_, i) => ({ x: x + (i + 1) * 34, y }));
@@ -544,7 +544,7 @@ export class PaperDragonBoss extends BaseBoss {
 // Boss 5: Ice Zeppelin — armored frost airship with top propeller & icicle drops
 export class IceZeppelinBoss extends BaseBoss {
   constructor(x, y) {
-    super(x, y, 1, 'Isbjörns-Zeppelinaren', 8);
+    super(x, y, 1, 'Isbjörns-Zeppelinaren', 10);
     this.radius = 56;
     this.dropTimer = 1.6;
     this.dir = -1;
@@ -623,7 +623,7 @@ export class IceZeppelinBoss extends BaseBoss {
 // Boss 6: Night Owl — swoops between corners and emits expanding chalk sound-wave rings
 export class NightOwlBoss extends BaseBoss {
   constructor(x, y) {
-    super(x, y, 1, 'Nattugglan', 9);
+    super(x, y, 1, 'Nattugglan', 11);
     this.radius = 50;
     this.ringTimer = 2.0;
     this.rings = [];
@@ -654,6 +654,8 @@ export class NightOwlBoss extends BaseBoss {
 
     this.x += (this.targetX - this.x) * Math.min(1, dt * 2.4) + this.vx * dt;
     this.y += (this.targetY - this.y) * Math.min(1, dt * 2.4) + this.vy * dt;
+    this.x = Math.max(arenaLeft + 80, Math.min(arenaRight - 80, this.x));
+    this.y = Math.max(78, Math.min(groundY - 95, this.y));
     this.vx *= Math.pow(0.85, dt * 6);
     this.vy *= Math.pow(0.85, dt * 6);
 
@@ -732,7 +734,7 @@ export class NightOwlBoss extends BaseBoss {
 // Boss 7 (Final Boss at 3500m): Emperor Cat — tough multi-phase final boss!
 export class FinalEmperorBoss extends BaseBoss {
   constructor(x, y) {
-    super(x, y, 2, 'Kejsar Katt (Slutboss)', 14);
+    super(x, y, 2, 'Kejsar Katt (Slutboss)', 16);
     this.isFinalBoss = true;
     this.radius = 56;
     this.mode = 'patrol'; // 'patrol' | 'shield' | 'dash'
@@ -797,6 +799,7 @@ export class FinalEmperorBoss extends BaseBoss {
         this.modeTimer = enraged ? 1.9 : 2.5;
       }
     }
+    this.x = Math.max(arenaLeft + 80, Math.min(arenaRight - 80, this.x));
     this.y = Math.max(78, Math.min(groundY - 95, this.y));
   }
 

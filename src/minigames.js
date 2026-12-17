@@ -1,6 +1,6 @@
-import { drawStitchedStroke } from './textures.js?v=4';
-import { drawYorkie, FloatingText } from './entities.js?v=4';
-import { sfx } from './audio.js?v=4';
+import { drawStitchedStroke } from './textures.js?v=6';
+import { drawYorkie, FloatingText } from './entities.js?v=6';
+import { sfx } from './audio.js?v=6';
 
 // 5 Retro Mini-Games in chalky crocheted-felt style starring Bella!
 
@@ -11,7 +11,7 @@ export class TankStage {
     this.height = height;
     this.balloon = balloon;
     this.dist = 0;
-    this.target = 200;
+    this.target = 300;
     this.tx = 160;
     this.groundY = height - 72;
     this.ty = this.groundY;
@@ -394,7 +394,7 @@ export class PacManStage {
       }
     }
     this.eatenCount = 0;
-    this.targetEaten = Math.ceil(this.totalPellets * 0.65);
+    this.targetEaten = this.totalPellets;
 
     this.px = 6 * this.cell + this.cell / 2;
     this.py = 7 * this.cell + this.cell / 2;
@@ -546,7 +546,7 @@ export class DefenderStage {
     this.px = 140;
     this.py = height * 0.45;
     this.dist = 0;
-    this.target = 220;
+    this.target = 320;
     this.lasers = [];
     this.enemies = [];
     this.puppies = [];
@@ -699,7 +699,7 @@ export class TetrisStage {
     this.oy = Math.max(92, (height - this.rows * this.cell) / 2);
     this.grid = Array.from({ length: this.rows }, () => Array(this.cols).fill(null));
     this.lines = 0;
-    this.targetLines = 3;
+    this.targetLines = 5;
     this.dropTimer = 0;
     this.moveCd = 0;
     this.rotLock = false;

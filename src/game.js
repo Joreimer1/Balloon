@@ -1,7 +1,7 @@
-import { InputManager } from './input.js?v=4';
-import { sfx } from './audio.js?v=4';
-import { createFeltPattern, createFeltDataUrl, createKnitPattern, drawStitchedStroke } from './textures.js?v=4';
-import { getBiomeState } from './biomes.js?v=4';
+import { InputManager } from './input.js?v=6';
+import { sfx } from './audio.js?v=6';
+import { createFeltPattern, createFeltDataUrl, createKnitPattern, drawStitchedStroke } from './textures.js?v=6';
+import { getBiomeState } from './biomes.js?v=6';
 import {
   UPGRADE_DEFS,
   loadSave,
@@ -9,7 +9,7 @@ import {
   getUpgradeCost,
   computeStats,
   getCurrentMission,
-} from './upgrades.js?v=4';
+} from './upgrades.js?v=6';
 import {
   Balloon,
   BirdHazard,
@@ -27,8 +27,8 @@ import {
   IcicleDrop,
   WebTrap,
   drawYorkie,
-} from './entities.js?v=4';
-import { createBossForCount, TOTAL_UNIQUE_BOSSES } from './bosses.js?v=4';
+} from './entities.js?v=6';
+import { createBossForCount, TOTAL_UNIQUE_BOSSES } from './bosses.js?v=6';
 import {
   Submarine,
   SharkHazard,
@@ -37,7 +37,7 @@ import {
   JellyfishHazard,
   getCaveBounds,
   getUnderwaterZone,
-} from './submarine.js?v=4';
+} from './submarine.js?v=6';
 import {
   getAuthSession,
   setAuthSession,
@@ -47,14 +47,14 @@ import {
   notifyRunStart,
   sendHeartbeat,
   syncProgress,
-} from './api.js?v=4';
+} from './api.js?v=6';
 import {
   TankStage,
   InvadersStage,
   PacManStage,
   DefenderStage,
   TetrisStage,
-} from './minigames.js?v=4';
+} from './minigames.js?v=6';
 
 const PIXELS_PER_METER = 18;
 
@@ -1372,27 +1372,27 @@ class Game {
         if (isStomp && boss.canStomp()) {
           if (boss.takeDamage(1, (b.steerVx || 0) * 0.45, 75)) {
             b.vy = -265;
-            b.invulnTimer = 0.35;
+            b.invulnTimer = 0.45;
             sfx.playUpgrade();
             this.floatingTexts.push(new FloatingText(boss.x, boss.y - 45, '💥 TRAMP!', '#ffe88a'));
             this._spawnParticles(boss.x, boss.y - 25, '#ffe88a', 14, 130);
           }
-        } else if (isStrongPush && boss.canStomp()) {
+        } else if (isStrongPush && boss.name.startsWith('Stormjätten') && boss.canStomp()) {
+          // Only Stormjätten can be shoved into the arena wall!
           const pushDir = Math.sign(b.steerVx || 1);
-          if (boss.takeDamage(1, pushDir * 290, -35)) {
-            b.steerVx = -pushDir * 140;
-            b.invulnTimer = 0.45;
-            sfx.playHit();
-            this.floatingTexts.push(new FloatingText(boss.x, boss.y - 45, '💨 KNUFF!', '#a8f0c6'));
-            this._spawnParticles(boss.x, boss.y, '#fff5dc', 12, 110);
-          }
+          boss.vx += pushDir * 310;
+          b.steerVx = -pushDir * 150;
+          b.invulnTimer = 0.45;
+          sfx.playHit();
+          this.floatingTexts.push(new FloatingText(boss.x, boss.y - 45, '💨 KNUFF!', '#a8f0c6'));
+          this._spawnParticles(boss.x, boss.y, '#fff5dc', 12, 110);
         } else if (b.invulnTimer <= 0) {
-          b.hp = Math.max(0, b.hp - Math.round(22 * stats.damageMult));
+          b.hp = Math.max(0, b.hp - Math.round(24 * stats.damageMult));
           b.invulnTimer = 0.9;
           b.vy = dy < 0 ? -190 : 120;
-          b.steerVx = dx < 0 ? -160 : 160;
+          b.steerVx = dx < 0 ? -170 : 170;
           sfx.playHit();
-          this._setStatus(boss.canStomp() ? '💥 Hoppa PÅ bossen ovanifrån!' : '🌵 Akta taggarna! Vänta tills de fälls in');
+          this._setStatus(boss.canStomp() ? '💥 Hoppa PÅ bossen ovanifrån!' : '🛡️ Bossen har skydd — vänta!');
           this._spawnParticles(env.x, env.y, '#d95d47', 12, 120);
         }
       }
