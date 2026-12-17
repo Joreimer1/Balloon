@@ -103,9 +103,12 @@ class Game {
     this.rocks = [];
     this.subDistance = 0;
     this.subTarget = 220;
+    this.subCoinsSpawned = 0;
+    this.subCoinsCollected = 0;
     this.nextSubHazardX = 0;
     this.nextSubCoinX = 0;
     this.launchTimer = 0;
+    this._hudCache = {};
     this.time = 0;
     this.lastFrame = performance.now();
 
@@ -759,6 +762,14 @@ class Game {
       const pad = this.landingPad;
       this._setStatus('⚓ Landa ballongen på bryggan vid ubåten!');
       if (b.y + 52 >= pad.y - 6 && Math.abs(b.x - pad.x) < pad.width * 0.55) {
+        // Full downward speed slams & bursts the balloon immediately!
+        if (b.vy > 225) {
+          b.hp = 0;
+          sfx.playHit();
+          this._spawnParticles(b.x, pad.y, '#d95d47', 22, 160);
+          this._endRun('KRASCHADE PÅ BRYGGAN');
+          return;
+        }
         // Require a reasonably soft landing (not full speed)
         const tooFastDown = b.vy > 125;
         const tooFastSide = Math.abs(b.steerVx || 0) > 135;
@@ -778,6 +789,8 @@ class Game {
           this.sub = new Submarine(startSubX, (startCave.ceilingY + startCave.floorY) / 2);
           this.subDistance = 0;
           this.subTarget = 200 + this.bossCount * 35;
+          this.subCoinsSpawned = 0;
+          this.subCoinsCollected = 0;
           this.sharks = [];
           this.depthCharges = [];
           this.rocks = [];
@@ -786,7 +799,7 @@ class Game {
           this.nextSubHazardX = this.cameraX + this.width + 60;
           this.nextSubCoinX = this.cameraX + this.width + 140;
           sfx.playUpgrade();
-          this._setStatus('🚤 Under ytan! Akta hajar, sjunkbomber & klippor!');
+          this._setStatus('🚤 Under ytan! Ta minst hälften av knapparna!');
           return;
         }
       } else if (b.y + 52 >= this.height - 50) {
@@ -798,6 +811,13 @@ class Game {
       if (b.y + 52 >= groundY) {
         if (b.fuel <= 0) {
           this._endRun('BRÄNSLET TOG SLUT');
+          return;
+        }
+        if (b.vy > 210) {
+          b.hp = 0;
+          sfx.playHit();
+          this._spawnParticles(b.x, groundY - 6, '#d95d47', 22, 160);
+          this._endRun('KRASCHADE I FULL FART');
           return;
         }
         b.y = groundY - 52;
@@ -1169,31 +1189,66 @@ class Game {
   }
 
   _syncStatusAndHud(b, stats) {
-    if (this.statusTimer > 0) {
+    const c = this._hudCache;
+    const bannerVisible = this.statusTimer > 0;
+    if (bannerVisible) {
       this.statusTimer -= 0.016;
-      const banner = document.getElementById('status-banner');
-      banner.textContent = this.statusMessage;
-      banner.classList.remove('hidden');
-    } else {
+      if (c.statusMsg !== this.statusMessage || !c.bannerVisible) {
+        const banner = document.getElementById('status-banner');
+        banner.textContent = this.statusMessage;
+        banner.classList.remove('hidden');
+        c.statusMsg = this.statusMessage;
+        c.bannerVisible = true;
+      }
+    } else if (c.bannerVisible !== false) {
       document.getElementById('status-banner').classList.add('hidden');
+      c.bannerVisible = false;
     }
 
-    const fuelPct = Math.max(0, Math.min(100, (b.fuel / stats.maxFuel) * 100));
-    const hpPct = Math.max(0, Math.min(100, (b.hp / stats.maxHp) * 100));
-    document.getElementById('fuel-bar').style.width = `${fuelPct}%`;
-    document.getElementById('fuel-text').textContent = `${Math.ceil(b.fuel)} / ${stats.maxFuel}`;
-    document.getElementById('hp-bar').style.width = `${hpPct}%`;
-    document.getElementById('hp-text').textContent = `${Math.ceil(b.hp)} / ${stats.maxHp}`;
-    document.getElementById('distance-value').textContent = `${Math.floor(this.distanceMeters)}`;
-    document.getElementById('run-coins').textContent = `${this.runCoins}`;
+    const fuelPct = Math.round(Math.max(0, Math.min(100, (b.fuel / stats.maxFuel) * 100)));
+    const hpPct = Math.round(Math.max(0, Math.min(100, (b.hp / stats.maxHp) * 100)));
+    const fuelText = `${Math.ceil(b.fuel)} / ${stats.maxFuel}`;
+    const hpText = `${Math.ceil(b.hp)} / ${stats.maxHp}`;
+    const distText = `${Math.floor(this.distanceMeters)}`;
+    const coinsText = `${this.runCoins}`;
+
+    if (c.fuelPct !== fuelPct) {
+      document.getElementById('fuel-bar').style.width = `${fuelPct}%`;
+      c.fuelPct = fuelPct;
+    }
+    if (c.fuelText !== fuelText) {
+      document.getElementById('fuel-text').textContent = fuelText;
+      c.fuelText = fuelText;
+    }
+    if (c.hpPct !== hpPct) {
+      document.getElementById('hp-bar').style.width = `${hpPct}%`;
+      c.hpPct = hpPct;
+    }
+    if (c.hpText !== hpText) {
+      document.getElementById('hp-text').textContent = hpText;
+      c.hpText = hpText;
+    }
+    if (c.distText !== distText) {
+      document.getElementById('distance-value').textContent = distText;
+      c.distText = distText;
+    }
+    if (c.coinsText !== coinsText) {
+      document.getElementById('run-coins').textContent = coinsText;
+      c.coinsText = coinsText;
+    }
 
     const comboMult = Math.min(4, 1 + Math.floor(Math.max(0, this.comboCount - 1) / 3));
-    const comboPill = document.getElementById('combo-pill');
-    if (this.comboTimer > 0 && comboMult > 1) {
-      comboPill.textContent = `x${comboMult}`;
-      comboPill.classList.remove('hidden');
-    } else {
-      comboPill.classList.add('hidden');
+    const showCombo = this.comboTimer > 0 && comboMult > 1;
+    if (c.showCombo !== showCombo || c.comboMult !== comboMult) {
+      const comboPill = document.getElementById('combo-pill');
+      if (showCombo) {
+        comboPill.textContent = `x${comboMult}`;
+        comboPill.classList.remove('hidden');
+      } else {
+        comboPill.classList.add('hidden');
+      }
+      c.showCombo = showCombo;
+      c.comboMult = comboMult;
     }
 
     const activeM = getCurrentMission(this.save);
@@ -1202,7 +1257,11 @@ class Game {
     else if (activeM.type === 'coins') curP = this.runCoins;
     else if (activeM.type === 'fuels') curP = this.runFuels;
     else if (activeM.type === 'combo') curP = this.maxCombo;
-    document.getElementById('hud-mission').textContent = `🎯 ${activeM.label} (${Math.min(curP, activeM.target)}/${activeM.target})`;
+    const missionText = `🎯 ${activeM.label} (${Math.min(curP, activeM.target)}/${activeM.target})`;
+    if (c.missionText !== missionText) {
+      document.getElementById('hud-mission').textContent = missionText;
+      c.missionText = missionText;
+    }
   }
 
   _updateIntro(dt) {
@@ -1301,11 +1360,17 @@ class Game {
     }
 
     if (spawnX >= this.nextSubCoinX) {
-      const cy = safeMinY + Math.random() * (safeMaxY - safeMinY);
+      const baseRatio = 0.2 + Math.random() * 0.6;
       for (let i = 0; i < 4; i++) {
-        this.coins.push(new CoinPickup(spawnX + i * 36, cy + Math.sin(i) * 10));
+        const cx = spawnX + i * 36;
+        const cCave = getCaveBounds(cx, this.height, this.bossCount);
+        const cMin = cCave.ceilingY + 32;
+        const cMax = Math.max(cMin + 10, cCave.floorY - 32);
+        const cy = cMin + (cMax - cMin) * Math.max(0.05, Math.min(0.95, baseRatio + Math.sin(i) * 0.12));
+        this.coins.push(new CoinPickup(cx, cy));
+        this.subCoinsSpawned += 1;
       }
-      this.nextSubCoinX = spawnX + 240 + Math.random() * 160;
+      this.nextSubCoinX = spawnX + 230 + Math.random() * 140;
     }
 
     // Update & collide sharks
@@ -1351,6 +1416,7 @@ class Game {
         const dist = Math.hypot(coin.x - sub.x, coin.y - sub.y);
         if (dist < coin.radius + sub.radius + 10 + stats.magnetRange) {
           coin.collected = true;
+          this.subCoinsCollected += 1;
           const gained = Math.max(1, Math.round(stats.coinBonusMult));
           this.runCoins += gained;
           sfx.playCoin();
@@ -1384,19 +1450,29 @@ class Game {
       return;
     }
 
-    // Finished underwater stretch -> Launch back into balloon!
+    // Finished underwater stretch -> Require at least 50% of spawned coins to surface!
+    const neededCoins = Math.ceil(this.subCoinsSpawned * 0.5);
     if (this.subDistance >= this.subTarget) {
-      this.phase = 'launch';
-      this.launchTimer = 0;
-      b.x = this.cameraX + this.width * 0.45;
-      b.y = this.height * 0.30;
-      b.vy = 0;
-      b.steerVx = 0;
-      sfx.playFuel();
-      this._setStatus('🚀 Uppskjutning tillbaka till ballongkorgen!');
+      if (this.subCoinsCollected < neededCoins) {
+        this.subTarget += 55;
+        this._setStatus(`🧶 Ta minst hälften av knapparna (${this.subCoinsCollected}/${neededCoins}) för att stiga!`);
+      } else {
+        this.phase = 'launch';
+        this.launchTimer = 0;
+        b.x = this.cameraX + this.width * 0.45;
+        b.y = this.height * 0.30;
+        b.vy = 0;
+        b.steerVx = 0;
+        sfx.playFuel();
+        this._setStatus('🚀 Uppskjutning tillbaka till ballongkorgen!');
+      }
     }
 
-    document.getElementById('biome-name').textContent = `🌊 Ubåt (${Math.floor(this.subDistance)}/${this.subTarget} m)`;
+    const subLabel = `🌊 Ubåt (${Math.floor(this.subDistance)}/${this.subTarget} m • 🧶 ${this.subCoinsCollected}/${Math.max(1, neededCoins)})`;
+    if (this._hudCache.biomeLabel !== subLabel) {
+      document.getElementById('biome-name').textContent = subLabel;
+      this._hudCache.biomeLabel = subLabel;
+    }
     this._syncStatusAndHud(b, stats);
   }
 
@@ -1440,11 +1516,6 @@ class Game {
     ctx.closePath();
     ctx.fillStyle = fill;
     ctx.fill();
-
-    if (this.feltPattern) {
-      ctx.fillStyle = this.feltPattern;
-      ctx.fill();
-    }
 
     // Stitched edge along the hill ridge
     ctx.beginPath();
@@ -1574,10 +1645,12 @@ class Game {
 
     const biome = getBiomeState(this.distanceMeters);
 
-    if (this.state === 'playing' && this.phase !== 'landing') {
-      document.getElementById('biome-name').textContent = biome.name;
-    } else if (this.state === 'playing' && this.phase === 'landing') {
-      document.getElementById('biome-name').textContent = '⚓ Hamnviken';
+    if (this.state === 'playing') {
+      const targetBiome = this.phase === 'landing' ? '⚓ Hamnviken' : biome.name;
+      if (this._hudCache.biomeLabel !== targetBiome) {
+        document.getElementById('biome-name').textContent = targetBiome;
+        this._hudCache.biomeLabel = targetBiome;
+      }
     }
 
     // Sky gradient
