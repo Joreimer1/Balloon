@@ -394,7 +394,7 @@ export class PacManStage {
       }
     }
     this.eatenCount = 0;
-    this.targetEaten = this.totalPellets;
+    this.targetEaten = Math.ceil(this.totalPellets * 0.85);
 
     this.px = 6 * this.cell + this.cell / 2;
     this.py = 7 * this.cell + this.cell / 2;
@@ -434,7 +434,7 @@ export class PacManStage {
 
   update(dt, ctrl, game) {
     if (this.powerTimer > 0) this.powerTimer = Math.max(0, this.powerTimer - dt);
-    const spd = 165;
+    const spd = 182;
     const nx = this.px + ctrl.x * spd * dt;
     if (!this._isWall(nx, this.py)) this.px = nx;
     const ny = this.py + ctrl.y * spd * dt;
@@ -450,7 +450,7 @@ export class PacManStage {
           this.eatenCount += 1;
           game.runCoins += p.power ? 5 : 1;
           if (p.power) {
-            this.powerTimer = 3.8;
+            this.powerTimer = 4.8;
             sfx.playUpgrade();
           } else {
             sfx.playCoin();
@@ -459,10 +459,10 @@ export class PacManStage {
       }
     }
 
-    // Smart intersection-chasing ghost cats!
-    const gSpd = this.powerTimer > 0 ? 85 : 155;
+    // Balanced intersection-chasing ghost cats (2 chasers, 1 wanderer)
     for (let gi = 0; gi < this.ghosts.length; gi++) {
       const g = this.ghosts[gi];
+      const gSpd = this.powerTimer > 0 ? 75 : gi === 0 ? 122 : gi === 1 ? 112 : 104;
       const curC = Math.floor(g.x / this.cell);
       const curR = Math.floor(g.y / this.cell);
       const centerX = curC * this.cell + this.cell / 2;
@@ -490,8 +490,9 @@ export class PacManStage {
 
         if (choices.length > 0 && (blocked || !g.lastCell || g.lastCell !== `${curC},${curR}`)) {
           g.lastCell = `${curC},${curR}`;
-          // 80% chase Bella (or flee if scared), 20% spread out
-          if (Math.random() < 0.8) {
+          // Ghost 0 & 1 chase moderately (65%), Ghost 2 wanders to keep lanes fair
+          const chaseChance = gi < 2 ? 0.65 : 0.2;
+          if (Math.random() < chaseChance) {
             choices.sort((a, b) => {
               const da = Math.hypot((curC + a[0]) * this.cell + this.cell / 2 - this.px, (curR + a[1]) * this.cell + this.cell / 2 - this.py);
               const db = Math.hypot((curC + b[0]) * this.cell + this.cell / 2 - this.px, (curR + b[1]) * this.cell + this.cell / 2 - this.py);
