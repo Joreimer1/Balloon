@@ -927,8 +927,12 @@ class Game {
           this.maxCombo = Math.max(this.maxCombo, mult);
           const gained = Math.max(1, Math.round(mult * stats.coinBonusMult));
           this.runCoins += gained;
+          const fuelSip = Math.max(2.5, stats.maxFuel * 0.025);
+          const hadRoom = b.fuel < stats.maxFuel;
+          b.fuel = Math.min(stats.maxFuel, b.fuel + fuelSip);
           sfx.playCoin();
-          const label = mult > 1 ? `+${gained} 🧶 (x${mult})` : `+${gained} 🧶`;
+          const fuelTag = hadRoom ? ' +⛽' : '';
+          const label = mult > 1 ? `+${gained} 🧶 (x${mult})${fuelTag}` : `+${gained} 🧶${fuelTag}`;
           this.floatingTexts.push(new FloatingText(coin.x, coin.y - 10, label, '#ffe88a'));
           this._spawnParticles(coin.x, coin.y, '#ffe07d', 7, 70);
         }
