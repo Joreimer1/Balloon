@@ -329,8 +329,8 @@ class Game {
     this.floatingTexts = [];
     this.slowTimer = 0;
 
-    this.nextHazardX = 560;
-    this.nextFuelMeter = 155;
+    this.nextHazardX = 640;
+    this.nextFuelMeter = 125;
     this.nextCoinX = 380;
     this.statusMessage = '';
     this.statusTimer = 0;
@@ -525,11 +525,11 @@ class Game {
   _updateSpawners() {
     const spawnRightX = this.cameraX + this.width + 140;
 
-    // 1. Fuel canisters every ~155-225m
+    // 1. Fuel canisters every ~125-210m
     if (this.distanceMeters >= this.nextFuelMeter) {
       const fy = 110 + Math.random() * (this.height - 270);
       this.fuels.push(new FuelPickup(spawnRightX, fy));
-      const spacing = 160 + Math.min(70, this.distanceMeters * 0.02);
+      const spacing = 140 + Math.min(75, this.distanceMeters * 0.02);
       this.nextFuelMeter = this.distanceMeters + spacing;
     }
 
@@ -545,17 +545,17 @@ class Game {
 
     // 3. Escalating multi-layered Hazards
     if (spawnRightX >= this.nextHazardX) {
-      // Smooth endless difficulty curve (approaches 1.0 past ~3000m, keeps scaling speed)
-      const diff = 1 - Math.exp(-this.distanceMeters / 1400);
+      // Smooth endless difficulty curve (a bit gentler before first boss, keeps scaling!)
+      const diff = 1 - Math.exp(-this.distanceMeters / 1700);
       this._spawnSingleHazard(spawnRightX, diff);
 
       // Chance for a second simultaneous hazard at different height/offset as you go further
-      if (this.distanceMeters > 350 && Math.random() < 0.14 + diff * 0.42) {
-        this._spawnSingleHazard(spawnRightX + 110 + Math.random() * 80, diff);
+      if (this.distanceMeters > 450 && Math.random() < 0.12 + diff * 0.44) {
+        this._spawnSingleHazard(spawnRightX + 115 + Math.random() * 80, diff);
       }
 
-      const minGap = 215 - diff * 105;
-      this.nextHazardX = spawnRightX + minGap + Math.random() * (135 - diff * 45);
+      const minGap = 245 - diff * 130;
+      this.nextHazardX = spawnRightX + minGap + Math.random() * (145 - diff * 50);
     }
   }
 
@@ -764,7 +764,7 @@ class Game {
         const dist = Math.hypot(dx, dy);
         if (dist < bird.radius + b.envelopeRadius - 4) {
           bird.hit = true;
-          const dmg = Math.round(24 * stats.damageMult);
+          const dmg = Math.round(20 * stats.damageMult);
           b.hp = Math.max(0, b.hp - dmg);
           b.invulnTimer = 0.85;
           b.vy += 45;

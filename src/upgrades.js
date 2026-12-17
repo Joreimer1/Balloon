@@ -162,7 +162,7 @@ export function computeStats(save) {
   return {
     maxFuel: 100 + tank * 12,
     burnerPower: 430 + burner * 11,
-    fuelBurnRate: 13.5 * Math.pow(0.985, burner),
+    fuelBurnRate: 11.5 * Math.pow(0.985, burner),
     maxHp: 100 + fabric * 10,
     damageMult: Math.pow(0.985, fabric),
     baseSpeed: 162 + basket * 3,
