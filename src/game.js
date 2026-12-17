@@ -54,7 +54,7 @@ import {
   PacManStage,
   DefenderStage,
   TetrisStage,
-} from './minigames.js?v=11';
+} from './minigames.js?v=12';
 
 const PIXELS_PER_METER = 18;
 

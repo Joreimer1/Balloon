@@ -394,7 +394,7 @@ export class PacManStage {
       }
     }
     this.eatenCount = 0;
-    this.targetEaten = Math.ceil(this.totalPellets * 0.85);
+    this.targetEaten = this.totalPellets;
 
     this.px = 6 * this.cell + this.cell / 2;
     this.py = 7 * this.cell + this.cell / 2;
