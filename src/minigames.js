@@ -59,12 +59,12 @@ export class TankStage {
 
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = 1.15 + Math.random() * 0.7;
-      const isDrone = Math.random() < 0.42;
+      this.spawnTimer = 0.65 + Math.random() * 0.45;
+      const isDrone = Math.random() < 0.48;
       this.enemies.push({
         x: this.width + 50,
-        y: isDrone ? this.groundY - 75 - Math.random() * 45 : this.groundY - 18,
-        vx: isDrone ? 210 : 175,
+        y: isDrone ? this.groundY - 60 - Math.random() * 55 : this.groundY - 18,
+        vx: isDrone ? 265 : 215,
         r: 20,
         hp: isDrone ? 1 : 2,
         isDrone,
@@ -214,14 +214,14 @@ export class InvadersStage {
     this.shotTimer = 0.9;
     this.done = false;
 
-    const cols = 6;
-    const rows = 3;
-    const startX = width / 2 - ((cols - 1) * 62) / 2;
+    const cols = 7;
+    const rows = 4;
+    const startX = width / 2 - ((cols - 1) * 58) / 2;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         this.invaders.push({
-          x: startX + c * 62,
-          y: 110 + r * 48,
+          x: startX + c * 58,
+          y: 95 + r * 44,
           alive: true,
           row: r,
         });
@@ -231,7 +231,7 @@ export class InvadersStage {
 
   getHudLabel() {
     const left = this.invaders.filter((i) => i.alive).length;
-    return `👾 Space Invaders (${18 - left}/18)`;
+    return `👾 Space Invaders (${28 - left}/28)`;
   }
 
   isDone() {
@@ -265,13 +265,13 @@ export class InvadersStage {
     this.shotTimer -= dt;
     const alive = this.invaders.filter((i) => i.alive);
     if (this.shotTimer <= 0 && alive.length > 0) {
-      this.shotTimer = 0.85;
+      this.shotTimer = 0.46;
       const shooter = alive[Math.floor(Math.random() * alive.length)];
       this.enemyShots.push({ x: shooter.x, y: shooter.y + 14 });
     }
 
     for (const b of this.bullets) b.y -= 470 * dt;
-    for (const es of this.enemyShots) es.y += 250 * dt;
+    for (const es of this.enemyShots) es.y += 310 * dt;
 
     // Bullet vs invader
     for (const b of this.bullets) {
@@ -402,6 +402,7 @@ export class PacManStage {
     this.ghosts = [
       { x: 1 * this.cell + this.cell / 2, y: 3 * this.cell + this.cell / 2, vx: 1, vy: 0, color: '#d95d47' },
       { x: 11 * this.cell + this.cell / 2, y: 3 * this.cell + this.cell / 2, vx: -1, vy: 0, color: '#6ba3be' },
+      { x: 6 * this.cell + this.cell / 2, y: 3 * this.cell + this.cell / 2, vx: 0, vy: 1, color: '#967aa1' },
     ];
   }
 
@@ -452,7 +453,7 @@ export class PacManStage {
     }
 
     // Move ghost cats
-    const gSpd = this.powerTimer > 0 ? 75 : 112;
+    const gSpd = this.powerTimer > 0 ? 85 : 148;
     for (const g of this.ghosts) {
       const gx = g.x + g.vx * gSpd * dt;
       const gy = g.y + g.vy * gSpd * dt;
@@ -579,11 +580,11 @@ export class DefenderStage {
 
     this.spawnCd -= dt;
     if (this.spawnCd <= 0) {
-      this.spawnCd = 0.75 + Math.random() * 0.55;
+      this.spawnCd = 0.42 + Math.random() * 0.34;
       this.enemies.push({
         x: this.width + 40,
         y: 95 + Math.random() * (this.height - 190),
-        vx: 250 + Math.random() * 90,
+        vx: 310 + Math.random() * 110,
         hit: false,
       });
       if (Math.random() < 0.35) {
@@ -699,7 +700,7 @@ export class TetrisStage {
     this.oy = Math.max(92, (height - this.rows * this.cell) / 2);
     this.grid = Array.from({ length: this.rows }, () => Array(this.cols).fill(null));
     this.lines = 0;
-    this.targetLines = 5;
+    this.targetLines = 6;
     this.dropTimer = 0;
     this.moveCd = 0;
     this.rotLock = false;
@@ -802,7 +803,7 @@ export class TetrisStage {
       this.dropLock = false;
     }
 
-    const dropInterval = ctrl.vent ? 0.06 : 0.42;
+    const dropInterval = ctrl.vent ? 0.05 : 0.26;
     this.dropTimer += dt;
     if (this.dropTimer >= dropInterval) {
       this.dropTimer = 0;

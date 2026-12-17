@@ -28,7 +28,7 @@ import {
   WebTrap,
   drawYorkie,
 } from './entities.js?v=6';
-import { createBossForCount, TOTAL_UNIQUE_BOSSES } from './bosses.js?v=7';
+import { createBossForCount, TOTAL_UNIQUE_BOSSES } from './bosses.js?v=8';
 import {
   Submarine,
   SharkHazard,
@@ -54,7 +54,7 @@ import {
   PacManStage,
   DefenderStage,
   TetrisStage,
-} from './minigames.js?v=6';
+} from './minigames.js?v=8';
 
 const PIXELS_PER_METER = 18;
 

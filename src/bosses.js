@@ -76,8 +76,8 @@ export class GiantBirdBoss extends BaseBoss {
       const homeX = midX + Math.sin(time * 0.95) * spanX;
       this.x += (homeX - this.x) * Math.min(1, dt * 2.2) + this.vx * dt;
       this.vx *= Math.pow(0.88, dt * 6);
-      const midY = Math.min(groundY - 125, 220);
-      const targetY = Math.max(115, Math.min(groundY - 105, midY + Math.sin(time * 2.1) * 95));
+      const midY = groundY * 0.54;
+      const targetY = Math.max(groundY * 0.28, Math.min(groundY - 95, midY + Math.sin(time * 2.1) * (groundY * 0.24)));
       this.y += (targetY - this.y) * Math.min(1, dt * 2.4);
 
       if (this.stateTimer <= 0) {
@@ -254,8 +254,8 @@ export class StormGolemBoss extends BaseBoss {
       this.takeDamage(1, 0, 0);
     }
 
-    const baseHover = playerY < 140 ? 95 : 180;
-    const hoverY = Math.max(82, Math.min(groundY - 150, baseHover + Math.sin(time * 1.7) * 80));
+    const baseHover = groundY * 0.52;
+    const hoverY = Math.max(groundY * 0.28, Math.min(groundY - 120, baseHover + Math.sin(time * 1.7) * (groundY * 0.22)));
     this.y += (hoverY - this.y) * Math.min(1, dt * 2.5) + this.vy * dt;
     this.vy *= Math.pow(0.85, dt * 6);
     this.y = Math.max(80, Math.min(groundY - 150, this.y));
@@ -462,8 +462,7 @@ export class PaperDragonBoss extends BaseBoss {
     if (this.hurtTimer > 0) this.hurtTimer = Math.max(0, this.hurtTimer - dt);
     const midX = (arenaLeft + arenaRight) / 2;
     const spanX = (arenaRight - arenaLeft) * 0.36;
-    const midY = Math.min(groundY - 140, 230);
-
+    const midY = groundY * 0.55;
     if (!this.entered) {
       const targetX = arenaRight - 140;
       this.x += (targetX - this.x) * Math.min(1, dt * 3);
@@ -471,7 +470,7 @@ export class PaperDragonBoss extends BaseBoss {
     } else {
       this.t += dt * 1.15;
       const desiredX = midX + Math.cos(this.t) * spanX;
-      const desiredY = Math.max(84, Math.min(groundY - 100, midY + Math.sin(this.t * 2) * 115));
+      const desiredY = Math.max(groundY * 0.26, Math.min(groundY - 95, midY + Math.sin(this.t * 2) * (groundY * 0.25)));
       this.x += (desiredX - this.x) * Math.min(1, dt * 3.2) + this.vx * dt;
       this.y += (desiredY - this.y) * Math.min(1, dt * 3.2) + this.vy * dt;
       this.vx *= Math.pow(0.86, dt * 6);
@@ -567,10 +566,10 @@ export class IceZeppelinBoss extends BaseBoss {
     if (this.x < arenaLeft + 110) { this.x = arenaLeft + 110; this.dir = 1; }
     if (this.x > arenaRight - 110) { this.x = arenaRight - 110; this.dir = -1; }
 
-    const targetY = playerY < 150 ? 95 : 165 + Math.sin(time * 1.4) * 55;
+    const targetY = groundY * 0.52 + Math.sin(time * 1.5) * (groundY * 0.22);
     this.y += (targetY - this.y) * Math.min(1, dt * 2.2) + this.vy * dt;
     this.vy *= Math.pow(0.85, dt * 6);
-    this.y = Math.max(82, Math.min(groundY - 140, this.y));
+    this.y = Math.max(groundY * 0.26, Math.min(groundY - 110, this.y));
 
     this.dropTimer -= dt;
     if (this.dropTimer <= 0) {
@@ -777,10 +776,10 @@ export class FinalEmperorBoss extends BaseBoss {
       const midX = (arenaLeft + arenaRight) / 2;
       const spanX = (arenaRight - arenaLeft) * 0.34;
       const homeX = midX + Math.sin(time * 1.1) * spanX;
-      const midY = Math.min(groundY - 120, 225);
+      const midY = groundY * 0.55;
       this.x += (homeX - this.x) * Math.min(1, dt * 2.4) + this.vx * dt;
       this.vx *= Math.pow(0.86, dt * 6);
-      this.targetY = Math.max(105, Math.min(groundY - 105, midY + Math.cos(time * 1.8) * 100));
+      this.targetY = Math.max(groundY * 0.28, Math.min(groundY - 95, midY + Math.cos(time * 1.8) * (groundY * 0.24)));
       this.y += (this.targetY - this.y) * Math.min(1, dt * 2.6);
 
       if (this.modeTimer <= 0) {
@@ -803,7 +802,7 @@ export class FinalEmperorBoss extends BaseBoss {
       const midX = (arenaLeft + arenaRight) / 2;
       const driftX = midX + Math.cos(time * 1.2) * ((arenaRight - arenaLeft) * 0.25);
       this.x += (driftX - this.x) * Math.min(1, dt * 1.8);
-      this.y += (200 + Math.sin(time * 2.5) * 75 - this.y) * Math.min(1, dt * 2.0);
+      this.y += (groundY * 0.54 + Math.sin(time * 2.5) * (groundY * 0.20) - this.y) * Math.min(1, dt * 2.0);
       if (this.modeTimer <= 0) {
         this.mode = 'patrol';
         this.modeTimer = enraged ? 1.9 : 2.5;
