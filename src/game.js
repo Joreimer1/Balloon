@@ -28,7 +28,7 @@ import {
   WebTrap,
   drawYorkie,
 } from './entities.js?v=6';
-import { createBossForCount, TOTAL_UNIQUE_BOSSES } from './bosses.js?v=6';
+import { createBossForCount, TOTAL_UNIQUE_BOSSES } from './bosses.js?v=7';
 import {
   Submarine,
   SharkHazard,

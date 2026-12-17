@@ -71,11 +71,14 @@ export class GiantBirdBoss extends BaseBoss {
     this.stateTimer -= dt;
 
     if (this.state === 'patrol') {
-      const homeX = arenaRight - 150;
-      this.x += (homeX - this.x) * Math.min(1, dt * 2.5) + this.vx * dt;
+      const midX = (arenaLeft + arenaRight) / 2;
+      const spanX = (arenaRight - arenaLeft) * 0.32;
+      const homeX = midX + Math.sin(time * 0.95) * spanX;
+      this.x += (homeX - this.x) * Math.min(1, dt * 2.2) + this.vx * dt;
       this.vx *= Math.pow(0.88, dt * 6);
-      const targetY = Math.max(78, Math.min(groundY - 110, playerY + Math.sin(time * 2.5) * 65));
-      this.y += (targetY - this.y) * Math.min(1, dt * 2.8);
+      const midY = Math.min(groundY - 125, 220);
+      const targetY = Math.max(115, Math.min(groundY - 105, midY + Math.sin(time * 2.1) * 95));
+      this.y += (targetY - this.y) * Math.min(1, dt * 2.4);
 
       if (this.stateTimer <= 0) {
         this.state = 'telegraph';
@@ -771,29 +774,36 @@ export class FinalEmperorBoss extends BaseBoss {
     }
 
     if (this.mode === 'patrol') {
-      const homeX = arenaRight - 155;
-      this.x += (homeX - this.x) * Math.min(1, dt * 2.5) + this.vx * dt;
+      const midX = (arenaLeft + arenaRight) / 2;
+      const spanX = (arenaRight - arenaLeft) * 0.34;
+      const homeX = midX + Math.sin(time * 1.1) * spanX;
+      const midY = Math.min(groundY - 120, 225);
+      this.x += (homeX - this.x) * Math.min(1, dt * 2.4) + this.vx * dt;
       this.vx *= Math.pow(0.86, dt * 6);
-      this.targetY = Math.max(82, Math.min(groundY - 105, playerY + Math.sin(time * 2.8) * 85));
-      this.y += (this.targetY - this.y) * Math.min(1, dt * 3.0);
+      this.targetY = Math.max(105, Math.min(groundY - 105, midY + Math.cos(time * 1.8) * 100));
+      this.y += (this.targetY - this.y) * Math.min(1, dt * 2.6);
 
       if (this.modeTimer <= 0) {
         this.mode = 'dash';
-        this.modeTimer = 1.05;
-        this.dashVx = (playerX < this.x ? -1 : 1) * 430 * speedMult;
+        this.modeTimer = 1.15;
+        const dir = playerX < this.x ? -1 : 1;
+        this.dashVx = dir * 320 * speedMult;
       }
     } else if (this.mode === 'dash') {
       this.x += this.dashVx * dt;
-      this.y += Math.max(-140, Math.min(140, (playerY - this.y) * 1.5)) * dt;
-      if (this.x < arenaLeft + 85 || this.x > arenaRight - 85 || this.modeTimer <= 0) {
-        this.x = Math.max(arenaLeft + 85, Math.min(arenaRight - 85, this.x));
+      this.y += Math.max(-135, Math.min(135, (playerY - this.y) * 1.4)) * dt;
+      if (this.x <= arenaLeft + 85 || this.x >= arenaRight - 85) {
+        this.dashVx = -this.dashVx;
+      }
+      if (this.modeTimer <= 0) {
         this.mode = 'shield';
-        this.modeTimer = enraged ? 1.6 : 2.1;
+        this.modeTimer = enraged ? 1.5 : 2.0;
       }
     } else if (this.mode === 'shield') {
-      const centerX = (arenaLeft + arenaRight) * 0.6;
-      this.x += (centerX - this.x) * Math.min(1, dt * 2.2);
-      this.y += (165 + Math.sin(time * 3) * 65 - this.y) * Math.min(1, dt * 2.4);
+      const midX = (arenaLeft + arenaRight) / 2;
+      const driftX = midX + Math.cos(time * 1.2) * ((arenaRight - arenaLeft) * 0.25);
+      this.x += (driftX - this.x) * Math.min(1, dt * 1.8);
+      this.y += (200 + Math.sin(time * 2.5) * 75 - this.y) * Math.min(1, dt * 2.0);
       if (this.modeTimer <= 0) {
         this.mode = 'patrol';
         this.modeTimer = enraged ? 1.9 : 2.5;
