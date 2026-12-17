@@ -263,7 +263,7 @@ export class RockPillar {
   }
 }
 
-export function getCaveBounds(worldX, height, bossCount = 1) {
+export function getCaveBounds(worldX, height, bossCount = 1, exitHoleX = null) {
   // Winding rocky corridor between ceiling and floor
   const center =
     height * 0.52 +
@@ -271,8 +271,23 @@ export function getCaveBounds(worldX, height, bossCount = 1) {
     Math.cos(worldX * 0.0062) * (height * 0.07);
   const baseGap = Math.max(175, Math.min(height * 0.44, 265 - (bossCount - 1) * 18));
   const gap = baseGap + Math.sin(worldX * 0.0045) * 28;
-  const ceilingY = Math.max(48, center - gap / 2);
-  const floorY = Math.min(height - 38, center + gap / 2);
+  let ceilingY = Math.max(48, center - gap / 2);
+  let floorY = Math.min(height - 38, center + gap / 2);
+
+  if (exitHoleX !== null) {
+    const dx = Math.abs(worldX - exitHoleX);
+    if (dx < 82) {
+      // Open a clear vertical chimney/exit hole in the ceiling!
+      const openT = Math.max(0, 1 - dx / 82);
+      ceilingY = ceilingY * (1 - openT * openT);
+    }
+    if (worldX > exitHoleX + 95) {
+      // Cave ends smoothly after the exit hole
+      const closeT = Math.min(1, (worldX - (exitHoleX + 95)) / 120);
+      floorY = floorY * (1 - closeT) + ceilingY * closeT;
+    }
+  }
+
   return { ceilingY, floorY };
 }
 

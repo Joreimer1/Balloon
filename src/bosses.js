@@ -729,7 +729,150 @@ export class NightOwlBoss extends BaseBoss {
   }
 }
 
-export const TOTAL_UNIQUE_BOSSES = 6;
+// Boss 7 (Final Boss at 3500m): Emperor Cat — tough multi-phase final boss!
+export class FinalEmperorBoss extends BaseBoss {
+  constructor(x, y) {
+    super(x, y, 2, 'Kejsar Katt (Slutboss)', 14);
+    this.isFinalBoss = true;
+    this.radius = 56;
+    this.mode = 'patrol'; // 'patrol' | 'shield' | 'dash'
+    this.modeTimer = 2.4;
+    this.fireTimer = 1.4;
+    this.targetY = y;
+    this.dashVx = 0;
+  }
+
+  canStomp() {
+    return this.mode !== 'shield';
+  }
+
+  update(dt, time, arenaLeft, arenaRight, groundY, playerX, playerY, spawnProjectile) {
+    if (this.hurtTimer > 0) this.hurtTimer = Math.max(0, this.hurtTimer - dt);
+    if (!this.entered) {
+      const entryX = arenaRight - 160;
+      this.x += (entryX - this.x) * Math.min(1, dt * 2.6);
+      if (Math.abs(this.x - entryX) < 14) this.entered = true;
+      return;
+    }
+
+    const enraged = this.hp <= 6;
+    const speedMult = enraged ? 1.32 : 1.0;
+    this.modeTimer -= dt;
+    this.fireTimer -= dt * speedMult;
+
+    if (this.fireTimer <= 0) {
+      this.fireTimer = enraged ? 1.35 : 1.85;
+      if (spawnProjectile) {
+        spawnProjectile(this.x - 36, this.y - 12, -260 * speedMult, -40);
+        spawnProjectile(this.x - 36, this.y + 18, -240 * speedMult, 50);
+      }
+    }
+
+    if (this.mode === 'patrol') {
+      const homeX = arenaRight - 155;
+      this.x += (homeX - this.x) * Math.min(1, dt * 2.5) + this.vx * dt;
+      this.vx *= Math.pow(0.86, dt * 6);
+      this.targetY = Math.max(82, Math.min(groundY - 105, playerY + Math.sin(time * 2.8) * 85));
+      this.y += (this.targetY - this.y) * Math.min(1, dt * 3.0);
+
+      if (this.modeTimer <= 0) {
+        this.mode = 'dash';
+        this.modeTimer = 1.05;
+        this.dashVx = (playerX < this.x ? -1 : 1) * 430 * speedMult;
+      }
+    } else if (this.mode === 'dash') {
+      this.x += this.dashVx * dt;
+      this.y += Math.max(-140, Math.min(140, (playerY - this.y) * 1.5)) * dt;
+      if (this.x < arenaLeft + 85 || this.x > arenaRight - 85 || this.modeTimer <= 0) {
+        this.x = Math.max(arenaLeft + 85, Math.min(arenaRight - 85, this.x));
+        this.mode = 'shield';
+        this.modeTimer = enraged ? 1.6 : 2.1;
+      }
+    } else if (this.mode === 'shield') {
+      const centerX = (arenaLeft + arenaRight) * 0.6;
+      this.x += (centerX - this.x) * Math.min(1, dt * 2.2);
+      this.y += (165 + Math.sin(time * 3) * 65 - this.y) * Math.min(1, dt * 2.4);
+      if (this.modeTimer <= 0) {
+        this.mode = 'patrol';
+        this.modeTimer = enraged ? 1.9 : 2.5;
+      }
+    }
+    this.y = Math.max(78, Math.min(groundY - 95, this.y));
+  }
+
+  draw(ctx, time) {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    if (this.hurtTimer > 0 && Math.floor(this.hurtTimer * 20) % 2 === 0) ctx.globalAlpha = 0.6;
+
+    // Crimson shield aura when invulnerable
+    if (this.mode === 'shield') {
+      ctx.beginPath();
+      ctx.arc(0, 0, 66 + Math.sin(time * 12) * 3, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(217, 93, 71, 0.22)';
+      ctx.fill();
+      drawStitchedStroke(ctx, '#ff9d80', 3, [8, 6]);
+    }
+
+    // Cat ears
+    ctx.fillStyle = '#33293a';
+    ctx.strokeStyle = '#1b1420';
+    ctx.lineWidth = 3;
+    [[-26, -30, -1], [26, -30, 1]].forEach(([ex, ey, dir]) => {
+      ctx.beginPath();
+      ctx.moveTo(ex - 12 * dir, ey + 10);
+      ctx.lineTo(ex + 4 * dir, ey - 22);
+      ctx.lineTo(ex + 14 * dir, ey + 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Main dark purple-charcoal cat head/body
+    ctx.beginPath();
+    ctx.arc(0, 0, 48, 0, Math.PI * 2);
+    ctx.fillStyle = '#40344a';
+    ctx.fill();
+    ctx.stroke();
+    drawStitchedStroke(ctx, 'rgba(248, 224, 168, 0.55)', 2.2, [6, 5]);
+
+    // Golden Emperor Crown
+    ctx.fillStyle = '#f2b840';
+    ctx.strokeStyle = '#6b4714';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-20, -40);
+    ctx.lineTo(-22, -60);
+    ctx.lineTo(-8, -48);
+    ctx.lineTo(0, -64);
+    ctx.lineTo(8, -48);
+    ctx.lineTo(22, -60);
+    ctx.lineTo(20, -40);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing eyes & whiskers
+    ctx.fillStyle = this.hp <= 6 ? '#ff6655' : '#ffe57f';
+    ctx.beginPath();
+    ctx.ellipse(-16, -6, 7, 5, -0.15, 0, Math.PI * 2);
+    ctx.ellipse(16, -6, 7, 5, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#f5e6cc';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-24, 8); ctx.lineTo(-52, 4);
+    ctx.moveTo(-24, 14); ctx.lineTo(-50, 18);
+    ctx.moveTo(24, 8); ctx.lineTo(52, 4);
+    ctx.moveTo(24, 14); ctx.lineTo(50, 18);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
+export const TOTAL_UNIQUE_BOSSES = 7;
 
 export function createBossForCount(bossCount, x, y) {
   if (bossCount === 0) return new GiantBirdBoss(x, y, 1);
@@ -738,5 +881,6 @@ export function createBossForCount(bossCount, x, y) {
   if (bossCount === 3) return new PaperDragonBoss(x, y);
   if (bossCount === 4) return new IceZeppelinBoss(x, y);
   if (bossCount === 5) return new NightOwlBoss(x, y);
-  return null; // All 6 unique bosses defeated -> Master Mode!
+  if (bossCount === 6) return new FinalEmperorBoss(x, y);
+  return null;
 }

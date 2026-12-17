@@ -48,6 +48,13 @@ import {
   sendHeartbeat,
   syncProgress,
 } from './api.js?v=4';
+import {
+  TankStage,
+  InvadersStage,
+  PacManStage,
+  DefenderStage,
+  TetrisStage,
+} from './minigames.js?v=4';
 
 const PIXELS_PER_METER = 18;
 
@@ -121,6 +128,8 @@ class Game {
     this.subTarget = 220;
     this.subCoinsSpawned = 0;
     this.subCoinsCollected = 0;
+    this.exitHoleX = null;
+    this.activeMiniGame = null;
     this.nextSubHazardX = 0;
     this.nextSubCoinX = 0;
     this.launchTimer = 0;
@@ -367,6 +376,8 @@ class Game {
     this.rocks = [];
     this.subDistance = 0;
     this.subTarget = 220;
+    this.exitHoleX = null;
+    this.activeMiniGame = null;
     this.launchTimer = 0;
 
     this.birds = [];
@@ -459,7 +470,7 @@ class Game {
     });
   }
 
-  _endRun(reasonText) {
+  _endRun(reasonText, isVictory = false) {
     sfx.setBurner(false);
     this.state = 'gameover';
     document.getElementById('hud').classList.add('hidden');
@@ -467,7 +478,7 @@ class Game {
     document.getElementById('boss-hud').classList.add('hidden');
 
     const dist = Math.floor(this.distanceMeters);
-    const distanceBonus = Math.floor(dist / 25);
+    const distanceBonus = Math.floor(dist / 25) + (isVictory ? 200 : 0);
     const totalEarned = this.runCoins + distanceBonus;
 
     this.save.coins += totalEarned;
@@ -501,8 +512,11 @@ class Game {
     }
 
     document.getElementById('gameover-reason').textContent = reasonText;
-    document.getElementById('gameover-title').textContent =
-      dist >= this.save.bestDistance && dist > 0 ? 'Nytt rekord!' : 'Färden avslutad!';
+    document.getElementById('gameover-title').textContent = isVictory
+      ? '🏆 Grattis! Bella klarade hela äventyret!'
+      : dist >= this.save.bestDistance && dist > 0
+        ? 'Nytt rekord!'
+        : 'Färden avslutad!';
     document.getElementById('final-distance').textContent = `${dist} m`;
     document.getElementById('final-best').textContent = `${this.save.bestDistance} m`;
     document.getElementById('final-coins').textContent = `+${totalEarned} 🧶`;
@@ -710,6 +724,11 @@ class Game {
     if (this.phase === 'underwater') {
       sfx.setBurner(false);
       this._updateUnderwater(dt, ctrl);
+      return;
+    }
+    if (this.phase === 'minigame' && this.activeMiniGame) {
+      sfx.setBurner(false);
+      this._updateMiniGame(dt, ctrl);
       return;
     }
     if (this.phase === 'launch') {
@@ -1313,19 +1332,25 @@ class Game {
         ? 'Hoppa på eller knuffa undan!'
         : 'Akta taggarna — vänta!';
 
-      // Boss defeated! -> Transition to Landing Pad & Submarine Run
+      // Boss defeated! -> Final Victory OR unique retro bonus stage!
       if (boss.defeated) {
         const reward = Math.round((45 + this.bossCount * 25) * stats.coinBonusMult);
         this.runCoins += reward;
         b.hp = Math.min(stats.maxHp, b.hp + 25);
         b.fuel = Math.min(stats.maxFuel, b.fuel + stats.maxFuel * 0.20);
+        const defeatedIdx = this.bossCount;
         this.bossCount += 1;
         this.nextBossMeter += 500;
         this.activeBoss = null;
         document.getElementById('boss-hud').classList.add('hidden');
         sfx.playUpgrade();
 
-        // Clear sky hazards & spawn coastal landing dock
+        if (boss.isFinalBoss) {
+          this._endRun('🏆 DU KLARADE HELA SPELET!', true);
+          return;
+        }
+
+        // Clear sky hazards
         this.birds = [];
         this.hawks = [];
         this.weatherZones = [];
@@ -1336,13 +1361,35 @@ class Game {
         this.icicles = [];
         this.webs = [];
 
-        this.phase = 'landing';
-        this.landingPad = {
-          x: this.cameraX + this.width * 0.72,
-          y: this.height - 64,
-          width: 140,
-        };
-        this._setStatus(`🏆 Boss besegrad (+${reward} 🧶)! Landa på bryggan!`);
+        if (defeatedIdx === 0) {
+          // After Boss 1 -> Coastal Dock -> Submarine Cave
+          this.phase = 'landing';
+          this.landingPad = {
+            x: this.cameraX + this.width * 0.72,
+            y: this.height - 64,
+            width: 140,
+          };
+          this._setStatus(`🏆 Boss besegrad (+${reward} 🧶)! Landa på bryggan!`);
+        } else {
+          // After Bosses 2..6 -> Tank, Space Invaders, Pac-Man, Defender, Mini Tetris!
+          this.phase = 'minigame';
+          if (defeatedIdx === 1) {
+            this.activeMiniGame = new TankStage(this.width, this.height, b);
+            this._setStatus('🛡️ Stridsvagn! Hoppa med ↑ & skjut med Space!');
+          } else if (defeatedIdx === 2) {
+            this.activeMiniGame = new InvadersStage(this.width, this.height, b);
+            this._setStatus('👾 Space Invaders! Skjut ner alla rymdkryp!');
+          } else if (defeatedIdx === 3) {
+            this.activeMiniGame = new PacManStage(this.width, this.height, b);
+            this._setStatus('🟡 Garnlabyrint! Ät garnkulor & akta spökkatterna!');
+          } else if (defeatedIdx === 4) {
+            this.activeMiniGame = new DefenderStage(this.width, this.height, b);
+            this._setStatus('✈️ Defender! Skjut fiender & rädda valpar!');
+          } else {
+            this.activeMiniGame = new TetrisStage(this.width, this.height, b);
+            this._setStatus('🧩 Mini Tetris! Klara 3 rader inför slutbossen!');
+          }
+        }
         this.floatingTexts.push(new FloatingText(boss.x, boss.y - 30, `🏆 +${reward} 🧶`, '#ffe88a'));
         this._spawnParticles(boss.x, boss.y, '#ffe07d', 28, 180);
       }
@@ -1459,7 +1506,8 @@ class Game {
     const stats = b.stats;
     const sub = this.sub;
     const zone = getUnderwaterZone(this.bossCount);
-    const subScroll = 175 + this.bossCount * 15;
+    const holeLocked = this.exitHoleX !== null && this.exitHoleX <= this.cameraX + this.width * 0.74;
+    const subScroll = holeLocked ? 0 : 175 + this.bossCount * 15;
 
     this.cameraX += subScroll * dt;
     const deltaMeters = (subScroll * dt) / PIXELS_PER_METER;
@@ -1500,10 +1548,25 @@ class Game {
     const maxX = this.cameraX + this.width - 70;
     sub.x = Math.max(minX, Math.min(maxX, sub.x));
 
-    // Cave ceiling & floor collision!
-    const cave = getCaveBounds(sub.x, this.height, this.bossCount);
+    // Cave ceiling & floor collision (with open exit hole!)
+    const cave = getCaveBounds(sub.x, this.height, this.bossCount, this.exitHoleX);
     const subHalfH = 18;
-    if (sub.y - subHalfH <= cave.ceilingY) {
+    const inExitHole = this.exitHoleX !== null && Math.abs(sub.x - this.exitHoleX) < 62;
+    if (inExitHole && sub.y < 76) {
+      // Exited cleanly up through the hole in the ceiling!
+      this.phase = 'launch';
+      this.launchTimer = 0;
+      this.exitHoleX = null;
+      b.x = this.cameraX + this.width * 0.45;
+      b.y = this.height * 0.30;
+      b.vy = 0;
+      b.steerVx = 0;
+      sfx.playFuel();
+      this._setStatus('🚀 Uppskjutning tillbaka till ballongkorgen!');
+      return;
+    }
+
+    if (sub.y - subHalfH <= cave.ceilingY && !inExitHole) {
       sub.y = cave.ceilingY + subHalfH + 2;
       sub.vy = Math.max(60, Math.abs(sub.vy) * 0.5);
       if (b.invulnTimer <= 0) {
@@ -1529,13 +1592,13 @@ class Game {
       this._spawnParticles(sub.x - 36, sub.y, 'rgba(210, 245, 255, 0.75)', 1, 25);
     }
 
-    // Spawn underwater hazards inside the cave corridor
+    // Spawn underwater hazards inside the cave corridor (stop spawning once exit hole is open)
     const spawnX = this.cameraX + this.width + 120;
-    const spawnCave = getCaveBounds(spawnX, this.height, this.bossCount);
+    const spawnCave = getCaveBounds(spawnX, this.height, this.bossCount, this.exitHoleX);
     const safeMinY = spawnCave.ceilingY + 34;
     const safeMaxY = Math.max(safeMinY + 20, spawnCave.floorY - 34);
 
-    if (spawnX >= this.nextSubHazardX) {
+    if (this.exitHoleX === null && spawnX >= this.nextSubHazardX) {
       const roll = Math.random();
       if (roll < 0.45) {
         const sy = safeMinY + Math.random() * (safeMaxY - safeMinY);
@@ -1668,21 +1731,15 @@ class Game {
       return;
     }
 
-    // Finished underwater stretch -> Require at least 50% of spawned coins to surface!
+    // Finished underwater stretch -> Open an exit hole in the cave ceiling!
     const neededCoins = Math.ceil(this.subCoinsSpawned * 0.5);
-    if (this.subDistance >= this.subTarget) {
+    if (this.subDistance >= this.subTarget && this.exitHoleX === null) {
       if (this.subCoinsCollected < neededCoins) {
         this.subTarget += 55;
-        this._setStatus(`🧶 Ta minst hälften av knapparna (${this.subCoinsCollected}/${neededCoins}) för att stiga!`);
+        this._setStatus(`🧶 Ta minst hälften av knapparna (${this.subCoinsCollected}/${neededCoins}) för att öppna utgången!`);
       } else {
-        this.phase = 'launch';
-        this.launchTimer = 0;
-        b.x = this.cameraX + this.width * 0.45;
-        b.y = this.height * 0.30;
-        b.vy = 0;
-        b.steerVx = 0;
-        sfx.playFuel();
-        this._setStatus('🚀 Uppskjutning tillbaka till ballongkorgen!');
+        this.exitHoleX = this.cameraX + this.width + 120;
+        this._setStatus('🕳️ Hål i taket framöver! Styr upp genom utgången!');
       }
     }
 
@@ -1691,6 +1748,45 @@ class Game {
       document.getElementById('biome-name').textContent = subLabel;
       this._hudCache.biomeLabel = subLabel;
     }
+    this._syncStatusAndHud(b, stats);
+  }
+
+  _updateMiniGame(dt, ctrl) {
+    const b = this.balloon;
+    const stats = b.stats;
+    if (b.invulnTimer > 0) b.invulnTimer = Math.max(0, b.invulnTimer - dt);
+
+    this.activeMiniGame.update(dt, ctrl, this);
+
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      this.floatingTexts[i].update(dt);
+      if (this.floatingTexts[i].life <= 0) this.floatingTexts.splice(i, 1);
+    }
+
+    if (b.hp <= 0) {
+      this._endRun('SKADAD I BONUSRUNDA');
+      return;
+    }
+
+    const label = this.activeMiniGame.getHudLabel();
+    if (this._hudCache.biomeLabel !== label) {
+      document.getElementById('biome-name').textContent = label;
+      this._hudCache.biomeLabel = label;
+    }
+
+    if (this.activeMiniGame.isDone()) {
+      const bonus = Math.round(40 * stats.coinBonusMult);
+      this.runCoins += bonus;
+      b.hp = Math.min(stats.maxHp, b.hp + 25);
+      b.fuel = Math.min(stats.maxFuel, b.fuel + stats.maxFuel * 0.25);
+      this.activeMiniGame = null;
+      this.phase = 'flight';
+      this.nextHazardX = this.cameraX + this.width + 180;
+      sfx.playUpgrade();
+      this._setStatus(`🎈 Bonusrunda klar! +${bonus} 🧶 & tillbaka i ballongen!`);
+      this.floatingTexts.push(new FloatingText(b.x, b.y - 45, `🎈 +${bonus} 🧶`, '#ffe88a'));
+    }
+
     this._syncStatusAndHud(b, stats);
   }
 
@@ -1775,13 +1871,13 @@ class Game {
       ctx.restore();
     }
 
-    // Rocky cave ceiling & rocky cave floor
+    // Rocky cave ceiling & rocky cave floor (with exit hole at the end!)
     const step = 24;
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(0, 0);
     for (let sx = 0; sx <= this.width + step; sx += step) {
-      ctx.lineTo(sx, getCaveBounds(sx + this.cameraX, this.height, this.bossCount).ceilingY);
+      ctx.lineTo(sx, getCaveBounds(sx + this.cameraX, this.height, this.bossCount, this.exitHoleX).ceilingY);
     }
     ctx.lineTo(this.width, 0);
     ctx.closePath();
@@ -1789,7 +1885,7 @@ class Game {
     ctx.fill();
     ctx.beginPath();
     for (let sx = 0; sx <= this.width + step; sx += step) {
-      const cy = getCaveBounds(sx + this.cameraX, this.height, this.bossCount).ceilingY;
+      const cy = getCaveBounds(sx + this.cameraX, this.height, this.bossCount, this.exitHoleX).ceilingY;
       if (sx === 0) ctx.moveTo(sx, cy);
       else ctx.lineTo(sx, cy);
     }
@@ -1798,7 +1894,7 @@ class Game {
     ctx.beginPath();
     ctx.moveTo(0, this.height);
     for (let sx = 0; sx <= this.width + step; sx += step) {
-      ctx.lineTo(sx, getCaveBounds(sx + this.cameraX, this.height, this.bossCount).floorY);
+      ctx.lineTo(sx, getCaveBounds(sx + this.cameraX, this.height, this.bossCount, this.exitHoleX).floorY);
     }
     ctx.lineTo(this.width, this.height);
     ctx.closePath();
@@ -1806,7 +1902,7 @@ class Game {
     ctx.fill();
     ctx.beginPath();
     for (let sx = 0; sx <= this.width + step; sx += step) {
-      const fy = getCaveBounds(sx + this.cameraX, this.height, this.bossCount).floorY;
+      const fy = getCaveBounds(sx + this.cameraX, this.height, this.bossCount, this.exitHoleX).floorY;
       if (sx === 0) ctx.moveTo(sx, fy);
       else ctx.lineTo(sx, fy);
     }
@@ -1815,6 +1911,26 @@ class Game {
 
     ctx.save();
     ctx.translate(-this.cameraX, 0);
+
+    // Glowing exit hole beacon & upward arrow when exit hole is open!
+    if (this.exitHoleX !== null) {
+      ctx.save();
+      const bob = Math.sin(this.time * 6) * 8;
+      ctx.fillStyle = 'rgba(195, 248, 255, 0.22)';
+      ctx.fillRect(this.exitHoleX - 52, 0, 104, this.height * 0.48);
+
+      ctx.fillStyle = '#ffe57f';
+      ctx.strokeStyle = '#4a3314';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(this.exitHoleX, 66 + bob);
+      ctx.lineTo(this.exitHoleX - 18, 92 + bob);
+      ctx.lineTo(this.exitHoleX + 18, 92 + bob);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Submarine forward headlight beam in dark abyss zone!
     if (zone.dark && this.sub) {
@@ -1872,6 +1988,14 @@ class Game {
 
     if (this.state === 'playing' && this.phase === 'underwater') {
       this._drawUnderwaterScene(ctx);
+      return;
+    }
+    if (this.state === 'playing' && this.phase === 'minigame' && this.activeMiniGame) {
+      this.activeMiniGame.draw(ctx, this.width, this.height, this.time);
+      ctx.save();
+      ctx.translate(-this.cameraX, 0);
+      for (const ft of this.floatingTexts) ft.draw(ctx);
+      ctx.restore();
       return;
     }
 
