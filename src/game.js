@@ -352,14 +352,20 @@ class Game {
     const label = document.getElementById('account-label');
     const openBtn = document.getElementById('open-auth-btn');
     const logoutBtn = document.getElementById('logout-btn');
+    const loginMsg = document.getElementById('login-required-msg');
+    const startBtn = document.getElementById('start-btn');
     if (session) {
       label.textContent = `👤 ${session.username}`;
       openBtn.classList.add('hidden');
       logoutBtn.classList.remove('hidden');
+      if (loginMsg) loginMsg.classList.add('hidden');
+      if (startBtn) startBtn.disabled = false;
     } else {
-      label.textContent = 'Spelar som gäst';
+      label.textContent = 'Inte inloggad';
       openBtn.classList.remove('hidden');
       logoutBtn.classList.add('hidden');
+      if (loginMsg) loginMsg.classList.remove('hidden');
+      if (startBtn) startBtn.disabled = true;
     }
     this._loadLeaderboard();
   }
@@ -377,6 +383,10 @@ class Game {
   }
 
   startRun() {
+    if (!getAuthSession()) {
+      document.getElementById('auth-modal')?.classList.remove('hidden');
+      return;
+    }
     this.demoMode = false;
     const stats = computeStats(this.save);
     this.balloon = new Balloon(180, this._getGroundY(180) - 56, stats);
