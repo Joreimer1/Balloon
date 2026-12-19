@@ -1,4 +1,4 @@
-import { InputManager } from './input.js?v=14';
+import { InputManager } from './input.js?v=17';
 import { sfx } from './audio.js?v=6';
 import { createFeltPattern, createFeltDataUrl, createKnitPattern, drawStitchedStroke } from './textures.js?v=6';
 import { getBiomeState } from './biomes.js?v=6';
