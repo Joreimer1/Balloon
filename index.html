@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Bellas ballongfärd</title>
-  <link rel="stylesheet" href="style.css?v=15" />
+  <link rel="stylesheet" href="style.css?v=16" />
 </head>
 <body>
   <div id="game-shell">
@@ -71,14 +71,16 @@
 
     <!-- Touch Controls (shown only on touchscreens like iPad / mobile during gameplay) -->
     <div id="touch-controls" class="touch-controls">
-      <div class="touch-rail touch-rail-left">
-        <button class="touch-btn" data-touch="up" aria-label="Upp">▲</button>
-        <button class="touch-btn" data-touch="down" aria-label="Ner">▼</button>
+      <div id="touch-stick-left" class="touch-stick-vertical" aria-label="Vertikal styrspak (upp/ner)">
+        <div class="stick-hint top">▲</div>
+        <div id="touch-knob-left" class="touch-knob"></div>
+        <div class="stick-hint bottom">▼</div>
       </div>
-      <div class="touch-rail touch-rail-right">
+      <div class="touch-right-group">
         <button class="touch-btn touch-action" data-touch="action" aria-label="Brännare / Skjut">🔥</button>
-        <button class="touch-btn" data-touch="right" aria-label="Höger">▶</button>
-        <button class="touch-btn" data-touch="left" aria-label="Vänster">◀</button>
+        <div id="touch-stick-right" class="touch-stick-2d" aria-label="2D-joystick">
+          <div id="touch-knob-right" class="touch-knob"></div>
+        </div>
       </div>
     </div>
 
@@ -268,6 +270,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/game.js?v=16"></script>
+  <script type="module" src="src/game.js?v=17"></script>
 </body>
 </html>
