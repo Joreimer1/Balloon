@@ -781,9 +781,9 @@ button {
 .touch-controls {
   display: none;
   position: absolute;
-  left: 18px;
-  right: 18px;
-  bottom: 22px;
+  left: 16px;
+  right: 16px;
+  bottom: 24px;
   justify-content: space-between;
   align-items: flex-end;
   pointer-events: none;
@@ -797,27 +797,26 @@ button {
   }
 }
 
-.touch-dpad {
+.touch-rail {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 12px;
+  padding: 10px 8px;
+  border-radius: 36px;
+  background: rgba(59, 50, 44, 0.22);
+  border: 2px dashed rgba(244, 236, 220, 0.45);
   pointer-events: auto;
 }
 
-.touch-mid-row {
-  display: flex;
-  gap: 44px;
-}
-
 .touch-btn {
-  width: 58px;
-  height: 58px;
+  width: 62px;
+  height: 62px;
   border-radius: 50%;
-  background: rgba(244, 236, 220, 0.72);
+  background: rgba(244, 236, 220, 0.78);
   border: 2.5px dashed rgba(88, 69, 54, 0.55);
   color: #3b322c;
-  font-size: 1.35rem;
+  font-size: 1.4rem;
   font-weight: 900;
   display: flex;
   align-items: center;
@@ -829,16 +828,16 @@ button {
 
 .touch-btn:active,
 .touch-btn.pressed {
-  background: rgba(223, 162, 59, 0.88);
+  background: rgba(223, 162, 59, 0.9);
   transform: scale(0.95);
 }
 
 .touch-action {
   pointer-events: auto;
-  width: 82px;
-  height: 82px;
-  font-size: 2rem;
-  background: rgba(217, 93, 71, 0.82);
-  border-color: rgba(255, 245, 230, 0.8);
+  width: 68px;
+  height: 68px;
+  font-size: 1.75rem;
+  background: rgba(217, 93, 71, 0.85);
+  border-color: rgba(255, 245, 230, 0.85);
   color: #fffaf2;
 }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Bellas ballongfärd</title>
-  <link rel="stylesheet" href="style.css?v=14" />
+  <link rel="stylesheet" href="style.css?v=15" />
 </head>
 <body>
   <div id="game-shell">
@@ -71,15 +71,15 @@
 
     <!-- Touch Controls (shown only on touchscreens like iPad / mobile during gameplay) -->
     <div id="touch-controls" class="touch-controls">
-      <div class="touch-dpad">
-        <button class="touch-btn touch-up" data-touch="up" aria-label="Upp">▲</button>
-        <div class="touch-mid-row">
-          <button class="touch-btn touch-left" data-touch="left" aria-label="Vänster">◀</button>
-          <button class="touch-btn touch-right" data-touch="right" aria-label="Höger">▶</button>
-        </div>
-        <button class="touch-btn touch-down" data-touch="down" aria-label="Ner">▼</button>
+      <div class="touch-rail touch-rail-left">
+        <button class="touch-btn" data-touch="up" aria-label="Upp">▲</button>
+        <button class="touch-btn" data-touch="down" aria-label="Ner">▼</button>
       </div>
-      <button class="touch-btn touch-action" data-touch="action" aria-label="Brännare / Skjut">🔥</button>
+      <div class="touch-rail touch-rail-right">
+        <button class="touch-btn touch-action" data-touch="action" aria-label="Brännare / Skjut">🔥</button>
+        <button class="touch-btn" data-touch="right" aria-label="Höger">▶</button>
+        <button class="touch-btn" data-touch="left" aria-label="Vänster">◀</button>
+      </div>
     </div>
 
     <!-- Start / Title Screen -->
