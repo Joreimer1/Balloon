@@ -34,17 +34,17 @@ export async function fetchLeaderboard() {
   return data.leaderboard || [];
 }
 
-export async function registerAccount(username, password, initialSave) {
+export async function registerAccount(username, password) {
   const res = await fetch(`${API_BASE}/api/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       username,
       password,
-      bestDistance: initialSave?.bestDistance || 0,
-      coins: initialSave?.coins || 0,
-      missionIndex: initialSave?.missionIndex || 0,
-      levels: initialSave?.levels || {},
+      bestDistance: 0,
+      coins: 0,
+      missionIndex: 0,
+      levels: {},
     }),
   });
   const data = await res.json().catch(() => ({}));

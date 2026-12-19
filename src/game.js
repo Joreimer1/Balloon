@@ -47,7 +47,7 @@ import {
   notifyRunStart,
   sendHeartbeat,
   syncProgress,
-} from './api.js?v=6';
+} from './api.js?v=13';
 import {
   TankStage,
   InvadersStage,
@@ -228,6 +228,13 @@ class Game {
 
     document.getElementById('logout-btn').addEventListener('click', () => {
       setAuthSession(null);
+      this.save = {
+        coins: 0,
+        bestDistance: 0,
+        missionIndex: 0,
+        levels: { tank: 0, burner: 0, fabric: 0, basket: 0, magnet: 0, weatherShield: 0, autoPatch: 0, luck: 0 },
+      };
+      persistSave(this.save);
       this._refreshStartUI();
       this._loadLeaderboard();
     });
@@ -244,7 +251,7 @@ class Game {
 
       try {
         const player = isRegister
-          ? await registerAccount(username, password, this.save)
+          ? await registerAccount(username, password)
           : await loginAccount(username, password);
         this._applyCloudPlayer(player);
         document.getElementById('auth-screen').classList.add('hidden');
