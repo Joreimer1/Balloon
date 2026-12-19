@@ -187,7 +187,11 @@ class Game {
       }
     });
 
-    document.getElementById('open-demo-btn').addEventListener('click', () => {
+    const openDemoBtn = document.getElementById('open-demo-btn');
+    if (new URLSearchParams(window.location.search).get('demo') === '1') {
+      openDemoBtn.classList.remove('hidden');
+    }
+    openDemoBtn.addEventListener('click', () => {
       document.getElementById('start-screen').classList.add('hidden');
       document.getElementById('demo-screen').classList.remove('hidden');
     });
