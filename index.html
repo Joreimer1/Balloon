@@ -2,9 +2,9 @@
 <html lang="sv">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Bellas ballongfärd</title>
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=14" />
 </head>
 <body>
   <div id="game-shell">
@@ -67,6 +67,19 @@
       <div class="boss-bar-track">
         <div id="boss-hp-bar" class="boss-bar-fill"></div>
       </div>
+    </div>
+
+    <!-- Touch Controls (shown only on touchscreens like iPad / mobile during gameplay) -->
+    <div id="touch-controls" class="touch-controls">
+      <div class="touch-dpad">
+        <button class="touch-btn touch-up" data-touch="up" aria-label="Upp">▲</button>
+        <div class="touch-mid-row">
+          <button class="touch-btn touch-left" data-touch="left" aria-label="Vänster">◀</button>
+          <button class="touch-btn touch-right" data-touch="right" aria-label="Höger">▶</button>
+        </div>
+        <button class="touch-btn touch-down" data-touch="down" aria-label="Ner">▼</button>
+      </div>
+      <button class="touch-btn touch-action" data-touch="action" aria-label="Brännare / Skjut">🔥</button>
     </div>
 
     <!-- Start / Title Screen -->
@@ -255,6 +268,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/game.js?v=13"></script>
+  <script type="module" src="src/game.js?v=14"></script>
 </body>
 </html>

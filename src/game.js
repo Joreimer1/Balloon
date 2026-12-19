@@ -1,4 +1,4 @@
-import { InputManager } from './input.js?v=6';
+import { InputManager } from './input.js?v=14';
 import { sfx } from './audio.js?v=6';
 import { createFeltPattern, createFeltDataUrl, createKnitPattern, drawStitchedStroke } from './textures.js?v=6';
 import { getBiomeState } from './biomes.js?v=6';
@@ -329,6 +329,7 @@ class Game {
     this.sub = null;
     this.landingPad = null;
     document.getElementById('hud').classList.add('hidden');
+    document.getElementById('touch-controls')?.classList.remove('active');
     document.getElementById('status-banner').classList.add('hidden');
     document.getElementById('boss-hud').classList.add('hidden');
     document.getElementById('gameover-screen').classList.add('hidden');
@@ -439,6 +440,7 @@ class Game {
     document.getElementById('shop-screen').classList.add('hidden');
     document.getElementById('boss-hud').classList.add('hidden');
     document.getElementById('hud').classList.remove('hidden');
+    document.getElementById('touch-controls')?.classList.add('active');
 
     this.state = 'playing';
     notifyRunStart();
@@ -498,6 +500,7 @@ class Game {
     document.getElementById('start-screen').classList.add('hidden');
     document.getElementById('gameover-screen').classList.add('hidden');
     document.getElementById('hud').classList.add('hidden');
+    document.getElementById('touch-controls')?.classList.remove('active');
     document.getElementById('shop-screen').classList.remove('hidden');
     this.state = 'shop';
     this._renderShop();
@@ -549,6 +552,7 @@ class Game {
     sfx.setBurner(false);
     this.state = 'gameover';
     document.getElementById('hud').classList.add('hidden');
+    document.getElementById('touch-controls')?.classList.remove('active');
     document.getElementById('status-banner').classList.add('hidden');
     document.getElementById('boss-hud').classList.add('hidden');
 

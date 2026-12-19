@@ -776,3 +776,69 @@ button {
   text-align: left;
   font-size: 0.85rem;
 }
+
+/* Touch controls (only visible on coarse-pointer / touch devices like iPad) */
+.touch-controls {
+  display: none;
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 22px;
+  justify-content: space-between;
+  align-items: flex-end;
+  pointer-events: none;
+  z-index: 15;
+  touch-action: none;
+}
+
+@media (pointer: coarse) {
+  .touch-controls.active {
+    display: flex;
+  }
+}
+
+.touch-dpad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.touch-mid-row {
+  display: flex;
+  gap: 44px;
+}
+
+.touch-btn {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: rgba(244, 236, 220, 0.72);
+  border: 2.5px dashed rgba(88, 69, 54, 0.55);
+  color: #3b322c;
+  font-size: 1.35rem;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.22);
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-btn:active,
+.touch-btn.pressed {
+  background: rgba(223, 162, 59, 0.88);
+  transform: scale(0.95);
+}
+
+.touch-action {
+  pointer-events: auto;
+  width: 82px;
+  height: 82px;
+  font-size: 2rem;
+  background: rgba(217, 93, 71, 0.82);
+  border-color: rgba(255, 245, 230, 0.8);
+  color: #fffaf2;
+}

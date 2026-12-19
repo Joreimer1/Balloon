@@ -3,8 +3,11 @@
 export class InputManager {
   constructor() {
     this.keys = new Set();
+    this.touch = { up: false, down: false, left: false, right: false, action: false };
     this.gamepadConnected = false;
     this.gamepadName = '';
+
+    this._bindTouch();
 
     window.addEventListener('keydown', (e) => {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
@@ -27,6 +30,22 @@ export class InputManager {
     });
   }
 
+  _bindTouch() {
+    document.querySelectorAll('[data-touch]').forEach((btn) => {
+      const key = btn.dataset.touch;
+      const setState = (val, e) => {
+        if (e) e.preventDefault();
+        this.touch[key] = val;
+        btn.classList.toggle('pressed', val);
+      };
+      btn.addEventListener('pointerdown', (e) => setState(true, e));
+      btn.addEventListener('pointerup', (e) => setState(false, e));
+      btn.addEventListener('pointercancel', (e) => setState(false, e));
+      btn.addEventListener('pointerleave', (e) => setState(false, e));
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    });
+  }
+
   _refreshGamepadFlag() {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const active = Array.from(pads).find((p) => p && p.connected);
@@ -41,12 +60,12 @@ export class InputManager {
     let x = 0;
     let y = 0;
 
-    if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) x -= 1;
-    if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) x += 1;
-    if (this.keys.has('ArrowUp') || this.keys.has('KeyW') || this.keys.has('Space')) y -= 1;
-    if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) y += 1;
+    if (this.keys.has('ArrowLeft') || this.keys.has('KeyA') || this.touch.left) x -= 1;
+    if (this.keys.has('ArrowRight') || this.keys.has('KeyD') || this.touch.right) x += 1;
+    if (this.keys.has('ArrowUp') || this.keys.has('KeyW') || this.keys.has('Space') || this.touch.up || this.touch.action) y -= 1;
+    if (this.keys.has('ArrowDown') || this.keys.has('KeyS') || this.touch.down) y += 1;
 
-    let action = this.keys.has('Space');
+    let action = this.keys.has('Space') || this.touch.action;
 
     if (this.gamepadConnected && navigator.getGamepads) {
       const pads = navigator.getGamepads();
